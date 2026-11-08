@@ -49,3 +49,15 @@ Em produção, use HTTPS, banco de dados e armazenamento adequados, faça backup
 e revise `python manage.py check --deploy`. A ativação de HSTS para subdomínios
 e preload depende de confirmar que todos eles servem exclusivamente por HTTPS.
 Não reutilize credenciais de desenvolvimento.
+
+## Testes de segurança
+
+Execute na `.venv`:
+
+```powershell
+python manage.py test
+```
+
+A suíte cobre permissões de aluno/professor, adulteração e duplicação de
+pontuação, sorteios e cores definidos no servidor, limite de um giro por
+liberação, acesso a cartas de colegas e aceitação segura de trocas.
