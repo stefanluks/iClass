@@ -62,7 +62,9 @@ student_required = role_required(Profile.Role.STUDENT)
 
 def home(request):
     context = {}
-    if request.user.is_authenticated and has_role(request.user, Profile.Role.TEACHER):
+    if request.user.is_authenticated and (
+        request.user.is_staff or has_role(request.user, Profile.Role.TEACHER)
+    ):
         context["classrooms"] = Classroom.objects.filter(teacher=request.user)
     elif request.user.is_authenticated and has_role(request.user, Profile.Role.STUDENT):
         classroom_ids = Enrollment.objects.filter(student=request.user).values_list(

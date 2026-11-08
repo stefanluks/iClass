@@ -11,14 +11,14 @@
         <a class="button button-quiet" href="{% url 'login' %}">Já tenho uma conta</a>
       </div>
     </section>
-  {% elif user.profile.role == "teacher" %}
+  {% elif user.is_staff or user.profile.role == "teacher" %}
     <section class="welcome">
       <div>
         <div class="eyebrow">ÁREA DO PROFESSOR</div>
         <h1>Olá, {{ user.username }}.</h1>
-        <p>Organize sua turma e acompanhe a evolução dos alunos.</p>
+        <p>Qual desafios vamos construir hoje?</p>
       </div>
-      <a class="button" href="{% url 'create_classroom' %}">+ Criar turma</a>
+      <button class="button" type="button">+ Criar turma</button>
     </section>
     <div class="section-heading">
       <h2>Suas turmas</h2>
@@ -26,24 +26,30 @@
     </div>
     <div class="grid">
       {% for classroom in classrooms %}
-        <article class="panel classroom-card">
-          <div class="eyebrow">TURMA</div>
-          <h3><a href="{% url 'classroom_detail' classroom.pk %}">{{ classroom.name }}</a></h3>
-          <p>{{ classroom.description|default:"Sem descrição." }}</p>
-          <p class="join-code">Código para os alunos: <strong>{{ classroom.join_code }}</strong></p>
-          <div class="actions">
-            <a class="button button-small" href="{% url 'classroom_detail' classroom.pk %}">Abrir turma</a>
-            <form action="{% url 'release_spin' classroom.pk %}" method="post" class="inline-form">
-              {% csrf_token %}
-              <button class="button button-small button-gold" type="submit">Liberar giro</button>
-            </form>
+        <article class="classroom-card">
+          <div class="classroom-card-header">
+            <span class="classroom-card-avatar" aria-hidden="true">{{ classroom.name|first|upper }}</span>
+            <div>
+              <div class="eyebrow">TURMA</div>
+              <h3><a href="{% url 'classroom_detail' classroom.pk %}">{{ classroom.name }}</a></h3>
+            </div>
+          </div>
+          <div class="classroom-card-content">
+            <p class="classroom-description">{{ classroom.description|default:"Sem descrição." }}</p>
+            <div class="join-code">Código para os alunos: <strong>{{ classroom.join_code }}</strong></div>
+            <div class="classroom-card-actions">
+              <a class="button button-small" href="{% url 'classroom_detail' classroom.pk %}">Abrir turma</a>
+              <form action="{% url 'release_spin' classroom.pk %}" method="post" class="inline-form">
+                {% csrf_token %}
+                <button class="button button-small button-gold" type="submit">Liberar giro</button>
+              </form>
+            </div>
           </div>
         </article>
       {% empty %}
         <div class="panel empty-state">
           <h3>Comece criando sua primeira turma</h3>
           <p>Depois, compartilhe o código de entrada com seus alunos.</p>
-          <a class="button" href="{% url 'create_classroom' %}">Criar turma</a>
         </div>
       {% endfor %}
     </div>
@@ -65,19 +71,6 @@
         <span class="rarity-badge" style="--card-color: {{ last_spin.card.color }}">RARIDADE {{ last_spin.card.definition.rarity }}</span>
       </section>
     {% endif %}
-
-    <section class="panel join-panel">
-      <div>
-        <h2>Entrar em uma turma</h2>
-        <p>Peça o código ao seu professor para participar.</p>
-      </div>
-      <form class="join-form" action="{% url 'join_classroom' %}" method="post">
-        {% csrf_token %}
-        <label class="sr-only" for="join-code">Código da turma</label>
-        <input id="join-code" name="join_code" maxlength="16" placeholder="Ex.: A1B2C3D4E5F60718" required>
-        <button class="button" type="submit">Entrar</button>
-      </form>
-    </section>
 
     {% if open_releases %}
       <section>
@@ -105,11 +98,20 @@
       </div>
       <div class="grid">
         {% for enrollment in enrollments %}
-          <article class="panel classroom-card">
-            <div class="eyebrow">COM {{ enrollment.classroom.teacher.username }}</div>
-            <h3><a href="{% url 'classroom_detail' enrollment.classroom.pk %}">{{ enrollment.classroom.name }}</a></h3>
-            <p>{{ enrollment.classroom.description|default:"Confira as atividades da turma." }}</p>
-            <a href="{% url 'classroom_detail' enrollment.classroom.pk %}">Ver atividades →</a>
+          <article class="classroom-card">
+            <div class="classroom-card-header">
+              <span class="classroom-card-avatar" aria-hidden="true">{{ enrollment.classroom.name|first|upper }}</span>
+              <div>
+                <div class="eyebrow">COM {{ enrollment.classroom.teacher.username }}</div>
+                <h3><a href="{% url 'classroom_detail' enrollment.classroom.pk %}">{{ enrollment.classroom.name }}</a></h3>
+              </div>
+            </div>
+            <div class="classroom-card-content">
+              <p class="classroom-description">{{ enrollment.classroom.description|default:"Confira as atividades da turma." }}</p>
+              <div class="classroom-card-actions">
+                <a class="button button-small button-quiet" href="{% url 'classroom_detail' enrollment.classroom.pk %}">Ver atividades</a>
+              </div>
+            </div>
           </article>
         {% empty %}
           <div class="panel empty-state"><p>Você ainda não participa de nenhuma turma.</p></div>
