@@ -1,0 +1,37 @@
+{% extends "plataforma/base.html" %}
+{% block title %}{{ classroom.name }}{% endblock %}
+{% block content %}
+  <a class="back-link" href="{% url 'home' %}">← Início</a>
+  <section class="welcome">
+    <div>
+      <div class="eyebrow">{% if is_teacher %}SUA TURMA{% else %}{{ classroom.teacher.username }}{% endif %}</div>
+      <h1>{{ classroom.name }}</h1>
+      <p>{{ classroom.description }}</p>
+    </div>
+    {% if is_teacher %}
+      <div class="join-code">Código de entrada <strong>{{ classroom.join_code }}</strong></div>
+    {% endif %}
+  </section>
+  {% if is_teacher %}
+    <div class="actions page-actions">
+      <a class="button" href="{% url 'create_activity' classroom.pk %}">+ Criar atividade</a>
+      <form action="{% url 'release_spin' classroom.pk %}" method="post">
+        {% csrf_token %}
+        <button class="button button-gold" type="submit">Liberar giro</button>
+      </form>
+    </div>
+  {% endif %}
+  <div class="section-heading"><h2>Atividades</h2></div>
+  <div class="grid">
+    {% for activity in activities %}
+      <article class="panel classroom-card">
+        <div class="eyebrow">{% if activity.is_open %}ABERTA{% else %}ENCERRADA{% endif %} · ATÉ {{ activity.max_points }} PONTOS</div>
+        <h3><a href="{% url 'activity_detail' activity.pk %}">{{ activity.title }}</a></h3>
+        <p>{{ activity.description|truncatewords:24 }}</p>
+        <a href="{% url 'activity_detail' activity.pk %}">Abrir atividade →</a>
+      </article>
+    {% empty %}
+      <div class="panel empty-state"><p>Ainda não há atividades nesta turma.</p></div>
+    {% endfor %}
+  </div>
+{% endblock %}

@@ -1,0 +1,74 @@
+{% extends "plataforma/base.html" %}
+{% block title %}{{ activity.title }}{% endblock %}
+{% block content %}
+  <a class="back-link" href="{% url 'classroom_detail' activity.classroom.pk %}">← {{ activity.classroom.name }}</a>
+  <section class="panel activity-panel">
+    <div class="eyebrow">ATIVIDADE · ATÉ {{ activity.max_points }} PONTOS</div>
+    <h1>{{ activity.title }}</h1>
+    <p class="preserve-lines">{{ activity.description }}</p>
+  </section>
+
+  {% if is_teacher %}
+    <div class="section-heading"><h2>Respostas dos alunos</h2></div>
+    <div class="stack">
+      {% for submission in submissions %}
+        <article class="panel submission-card">
+          <div class="submission-heading">
+            <h3>{{ submission.student.username }}</h3>
+            <span class="status status-{{ submission.status }}">{{ submission.get_status_display }}</span>
+          </div>
+          <p class="preserve-lines">{{ submission.answer }}</p>
+          {% if submission.status == "pending" %}
+            <form action="{% url 'grade_submission' submission.pk %}" method="post" class="grade-form">
+              {% csrf_token %}
+              <div class="field">
+                <label for="points-{{ submission.pk }}">Pontos (0–{{ activity.max_points }})</label>
+                <input id="points-{{ submission.pk }}" type="number" name="points_awarded" min="0" max="{{ activity.max_points }}">
+              </div>
+              <div class="field">
+                <label for="feedback-{{ submission.pk }}">Comentário</label>
+                <textarea id="feedback-{{ submission.pk }}" name="feedback" rows="2" maxlength="500"></textarea>
+              </div>
+              <div class="actions">
+                <button class="button button-small" type="submit" name="action" value="approve">Aprovar</button>
+                <button class="button button-small button-quiet" type="submit" name="action" value="reject">Rejeitar</button>
+              </div>
+            </form>
+          {% else %}
+            <p class="help-text">Pontuação concedida: {{ submission.points_awarded }} · {{ submission.feedback }}</p>
+          {% endif %}
+        </article>
+      {% empty %}
+        <div class="panel empty-state"><p>Nenhuma resposta foi enviada ainda.</p></div>
+      {% endfor %}
+    </div>
+  {% elif submission %}
+    <section class="panel submission-card">
+      <div class="submission-heading">
+        <h2>Sua resposta</h2>
+        <span class="status status-{{ submission.status }}">{{ submission.get_status_display }}</span>
+      </div>
+      <p class="preserve-lines">{{ submission.answer }}</p>
+      {% if submission.status == "pending" %}
+        <p>Seu professor ainda vai corrigir esta atividade.</p>
+      {% else %}
+        <p>{{ submission.points_awarded }} de {{ activity.max_points }} pontos</p>
+        {% if submission.feedback %}<p class="help-text">{{ submission.feedback }}</p>{% endif %}
+      {% endif %}
+    </section>
+  {% elif activity.is_open %}
+    <section class="panel form-panel">
+      <h2>Enviar sua resposta</h2>
+      <form action="{% url 'submit_activity' activity.pk %}" method="post">
+        {% csrf_token %}
+        <div class="field">
+          <label for="answer">Sua resposta</label>
+          <textarea id="answer" name="answer" maxlength="5000" rows="7" required></textarea>
+        </div>
+        <button class="button" type="submit">Enviar para correção</button>
+      </form>
+    </section>
+  {% else %}
+    <div class="panel empty-state"><p>Esta atividade está encerrada.</p></div>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,224 @@
+import secrets
+
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+
+
+def generate_join_code():
+    return secrets.token_hex(8).upper()
+
+
+class Profile(models.Model):
+    class Role(models.TextChoices):
+        STUDENT = "student", "Aluno"
+        TEACHER = "teacher", "Professor"
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
+    role = models.CharField(max_length=10, choices=Role.choices, default=Role.STUDENT)
+    points = models.PositiveIntegerField(default=0)
+
+    def __str__(self):
+        return f"{self.user.username} ({self.get_role_display()})"
+
+
+class Classroom(models.Model):
+    teacher = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="classrooms"
+    )
+    name = models.CharField(max_length=100)
+    description = models.TextField(blank=True)
+    join_code = models.CharField(max_length=16, unique=True, default=generate_join_code)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
+
+
+class Enrollment(models.Model):
+    classroom = models.ForeignKey(Classroom, on_delete=models.CASCADE, related_name="enrollments")
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="enrollments"
+    )
+    joined_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["classroom", "student"], name="unique_classroom_student")
+        ]
+        ordering = ["joined_at"]
+
+    def __str__(self):
+        return f"{self.student.username} — {self.classroom.name}"
+
+
+class Activity(models.Model):
+    classroom = models.ForeignKey(Classroom, on_delete=models.CASCADE, related_name="activities")
+    title = models.CharField(max_length=160)
+    description = models.TextField()
+    max_points = models.PositiveIntegerField(default=10)
+    is_open = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.title} — {self.classroom.name}"
+
+
+class StudentSubmission(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pendente"
+        APPROVED = "approved", "Aprovada"
+        REJECTED = "rejected", "Rejeitada"
+
+    activity = models.ForeignKey(Activity, on_delete=models.CASCADE, related_name="submissions")
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="submissions"
+    )
+    answer = models.TextField(max_length=5000)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    points_awarded = models.PositiveIntegerField(default=0)
+    feedback = models.CharField(max_length=500, blank=True)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["activity", "student"], name="one_submission_per_activity"),
+        ]
+        ordering = ["submitted_at"]
+
+    def __str__(self):
+        return f"{self.student.username} — {self.activity.title}"
+
+
+class CardDefinition(models.Model):
+    class Rarity(models.TextChoices):
+        C = "C", "C"
+        B = "B", "B"
+        A = "A", "A"
+        S = "S", "S"
+        S_PLUS = "S+", "S+"
+
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_cards",
+    )
+    name = models.CharField(max_length=100)
+    description = models.CharField(max_length=240)
+    rarity = models.CharField(max_length=2, choices=Rarity.choices)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["rarity", "name"]
+
+    def __str__(self):
+        return f"{self.name} [{self.rarity}]"
+
+
+class SpinRelease(models.Model):
+    classroom = models.ForeignKey(Classroom, on_delete=models.CASCADE, related_name="spin_releases")
+    title = models.CharField(max_length=100, default="Giro de cartas")
+    is_open = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["classroom"],
+                condition=Q(is_open=True),
+                name="one_open_spin_release_per_classroom",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.title} — {self.classroom.name}"
+
+
+class CardInstance(models.Model):
+    definition = models.ForeignKey(CardDefinition, on_delete=models.PROTECT, related_name="instances")
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="cards"
+    )
+    color = models.CharField(max_length=7)
+    acquired_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-acquired_at"]
+
+    def __str__(self):
+        return f"{self.definition.name} [{self.definition.rarity}] — {self.owner.username}"
+
+
+class Spin(models.Model):
+    release = models.ForeignKey(SpinRelease, on_delete=models.CASCADE, related_name="spins")
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="spins"
+    )
+    card = models.OneToOneField(CardInstance, on_delete=models.PROTECT, related_name="spin")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["release", "student"], name="one_spin_per_release_student")
+        ]
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.student.username} — {self.card.definition.name}"
+
+
+class TradingOffer(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pendente"
+        ACCEPTED = "accepted", "Aceita"
+        DECLINED = "declined", "Recusada"
+        CANCELLED = "cancelled", "Cancelada"
+
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trade_offers_sent"
+    )
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="trade_offers_received"
+    )
+    offered_card = models.ForeignKey(
+        CardInstance, on_delete=models.PROTECT, related_name="offers_made"
+    )
+    requested_card = models.ForeignKey(
+        CardInstance, on_delete=models.PROTECT, related_name="offers_requested"
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["offered_card"],
+                condition=Q(status="pending"),
+                name="one_pending_offer_for_offered_card",
+            ),
+            models.UniqueConstraint(
+                fields=["requested_card"],
+                condition=Q(status="pending"),
+                name="one_pending_offer_for_requested_card",
+            ),
+            models.CheckConstraint(
+                condition=~Q(offered_card=models.F("requested_card")),
+                name="trade_cards_must_differ",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.offered_card} ↔ {self.requested_card}"

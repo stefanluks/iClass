@@ -1,0 +1,120 @@
+{% extends "plataforma/base.html" %}
+{% block title %}Início{% endblock %}
+{% block content %}
+  {% if not user.is_authenticated %}
+    <section class="hero">
+      <div class="eyebrow">APRENDER TAMBÉM PODE SER UMA AVENTURA</div>
+      <h1>Seu próximo nível<br><span>começa aqui.</span></h1>
+      <p>Resolva atividades, conquiste pontos e descubra cartas de programação com a sua turma.</p>
+      <div class="actions">
+        <a class="button" href="{% url 'signup' %}">Começar como aluno</a>
+        <a class="button button-quiet" href="{% url 'login' %}">Já tenho uma conta</a>
+      </div>
+    </section>
+  {% elif user.profile.role == "teacher" %}
+    <section class="welcome">
+      <div>
+        <div class="eyebrow">ÁREA DO PROFESSOR</div>
+        <h1>Olá, {{ user.username }}.</h1>
+        <p>Organize sua turma e acompanhe a evolução dos alunos.</p>
+      </div>
+      <a class="button" href="{% url 'create_classroom' %}">+ Criar turma</a>
+    </section>
+    <div class="section-heading">
+      <h2>Suas turmas</h2>
+      <a href="{% url 'create_card' %}">+ Criar carta de recompensa</a>
+    </div>
+    <div class="grid">
+      {% for classroom in classrooms %}
+        <article class="panel classroom-card">
+          <div class="eyebrow">TURMA</div>
+          <h3><a href="{% url 'classroom_detail' classroom.pk %}">{{ classroom.name }}</a></h3>
+          <p>{{ classroom.description|default:"Sem descrição." }}</p>
+          <p class="join-code">Código para os alunos: <strong>{{ classroom.join_code }}</strong></p>
+          <div class="actions">
+            <a class="button button-small" href="{% url 'classroom_detail' classroom.pk %}">Abrir turma</a>
+            <form action="{% url 'release_spin' classroom.pk %}" method="post" class="inline-form">
+              {% csrf_token %}
+              <button class="button button-small button-gold" type="submit">Liberar giro</button>
+            </form>
+          </div>
+        </article>
+      {% empty %}
+        <div class="panel empty-state">
+          <h3>Comece criando sua primeira turma</h3>
+          <p>Depois, compartilhe o código de entrada com seus alunos.</p>
+          <a class="button" href="{% url 'create_classroom' %}">Criar turma</a>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <section class="welcome">
+      <div>
+        <div class="eyebrow">SUA JORNADA DE APRENDIZADO</div>
+        <h1>Olá, {{ user.username }}.</h1>
+        <p>Participe das aulas, entregue atividades e monte sua coleção.</p>
+      </div>
+      <div class="stat"><strong>{{ user.profile.points }}</strong><span>pontos</span></div>
+    </section>
+
+    {% if last_spin %}
+      <section class="panel spin-result">
+        <div class="eyebrow">SUA ÚLTIMA CARTA · {{ last_spin.release.classroom.name }}</div>
+        <h2>{{ last_spin.card.definition.name }}</h2>
+        <p>{{ last_spin.card.definition.description }}</p>
+        <span class="rarity-badge" style="--card-color: {{ last_spin.card.color }}">RARIDADE {{ last_spin.card.definition.rarity }}</span>
+      </section>
+    {% endif %}
+
+    <section class="panel join-panel">
+      <div>
+        <h2>Entrar em uma turma</h2>
+        <p>Peça o código ao seu professor para participar.</p>
+      </div>
+      <form class="join-form" action="{% url 'join_classroom' %}" method="post">
+        {% csrf_token %}
+        <label class="sr-only" for="join-code">Código da turma</label>
+        <input id="join-code" name="join_code" maxlength="16" placeholder="Ex.: A1B2C3D4E5F60718" required>
+        <button class="button" type="submit">Entrar</button>
+      </form>
+    </section>
+
+    {% if open_releases %}
+      <section>
+        <div class="section-heading"><h2>Giro liberado</h2></div>
+        <div class="grid">
+          {% for release in open_releases %}
+            <article class="panel release-card">
+              <div class="eyebrow">{{ release.classroom.name }}</div>
+              <h3>{{ release.title }}</h3>
+              <p>Uma carta nova espera por você.</p>
+              <form action="{% url 'spin' release.pk %}" method="post">
+                {% csrf_token %}
+                <button class="button button-gold" type="submit">Girar minha carta</button>
+              </form>
+            </article>
+          {% endfor %}
+        </div>
+      </section>
+    {% endif %}
+
+    <section>
+      <div class="section-heading">
+        <h2>Minhas turmas</h2>
+        <a href="{% url 'trade_room' %}">Minha coleção · {{ card_count }} cartas</a>
+      </div>
+      <div class="grid">
+        {% for enrollment in enrollments %}
+          <article class="panel classroom-card">
+            <div class="eyebrow">COM {{ enrollment.classroom.teacher.username }}</div>
+            <h3><a href="{% url 'classroom_detail' enrollment.classroom.pk %}">{{ enrollment.classroom.name }}</a></h3>
+            <p>{{ enrollment.classroom.description|default:"Confira as atividades da turma." }}</p>
+            <a href="{% url 'classroom_detail' enrollment.classroom.pk %}">Ver atividades →</a>
+          </article>
+        {% empty %}
+          <div class="panel empty-state"><p>Você ainda não participa de nenhuma turma.</p></div>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

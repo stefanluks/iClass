@@ -1,0 +1,43 @@
+{% load static %}
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{% block title %}iClass{% endblock %} · iClass</title>
+  <link rel="stylesheet" href="{% static 'plataforma/style.css' %}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{% url 'home' %}"><span class="brand-mark">i</span>class</a>
+    <nav aria-label="Navegação principal">
+      {% if user.is_authenticated %}
+        <a href="{% url 'home' %}">Início</a>
+        {% if user.profile.role == "student" %}
+          <a href="{% url 'trade_room' %}">Sala de trocas</a>
+        {% endif %}
+        <form class="nav-form" action="{% url 'logout' %}" method="post">
+          {% csrf_token %}
+          <button class="nav-link" type="submit">Sair</button>
+        </form>
+      {% else %}
+        <a href="{% url 'login' %}">Entrar</a>
+        <a class="button button-small" href="{% url 'signup' %}">Criar conta</a>
+      {% endif %}
+    </nav>
+  </header>
+
+  <main class="page">
+    {% if messages %}
+      <div class="messages" role="status" aria-live="polite">
+        {% for message in messages %}
+          <div class="message message-{{ message.tags }}">{{ message }}</div>
+        {% endfor %}
+      </div>
+    {% endif %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="footer">Aprender, praticar, evoluir.</footer>
+</body>
+</html>
