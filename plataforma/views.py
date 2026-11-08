@@ -47,6 +47,8 @@ def role_required(role):
         @login_required
         @wraps(view)
         def guarded(request, *args, **kwargs):
+            if role == Profile.Role.TEACHER and request.user.is_staff:
+                return view(request, *args, **kwargs)
             if not has_role(request.user, role):
                 raise PermissionDenied
             return view(request, *args, **kwargs)
@@ -134,7 +136,9 @@ def join_classroom(request):
 
 def classroom_for_user(request, classroom_id):
     classroom = get_object_or_404(Classroom, pk=classroom_id, is_active=True)
-    if classroom.teacher_id == request.user.pk and has_role(request.user, Profile.Role.TEACHER):
+    if classroom.teacher_id == request.user.pk and (
+        request.user.is_staff or has_role(request.user, Profile.Role.TEACHER)
+    ):
         return classroom
     if has_role(request.user, Profile.Role.STUDENT) and Enrollment.objects.filter(
         classroom=classroom, student=request.user
@@ -178,7 +182,7 @@ def create_activity(request, classroom_id):
 def activity_detail(request, activity_id):
     activity = get_object_or_404(Activity.objects.select_related("classroom"), pk=activity_id)
     teacher_view = (
-        has_role(request.user, Profile.Role.TEACHER)
+        (request.user.is_staff or has_role(request.user, Profile.Role.TEACHER))
         and activity.classroom.teacher_id == request.user.pk
     )
     student_view = (

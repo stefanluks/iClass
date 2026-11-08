@@ -18,12 +18,12 @@
         <h1>Olá, {{ user.username }}.</h1>
         <p>Qual desafios vamos construir hoje?</p>
       </div>
-      <button class="button" type="button">+ Criar turma</button>
+      <div class="actions">
+        <a class="button" href="{% url 'create_classroom' %}">+ Criar turma</a>
+        <a class="button" href="{% url 'create_card' %}">+ Criar Carta</a>
+      </div>
     </section>
-    <div class="section-heading">
-      <h2>Suas turmas</h2>
-      <a href="{% url 'create_card' %}">+ Criar carta de recompensa</a>
-    </div>
+    <div class="section-heading"><h2>Suas turmas</h2></div>
     <div class="grid">
       {% for classroom in classrooms %}
         <article class="classroom-card">
@@ -39,10 +39,6 @@
             <div class="join-code">Código para os alunos: <strong>{{ classroom.join_code }}</strong></div>
             <div class="classroom-card-actions">
               <a class="button button-small" href="{% url 'classroom_detail' classroom.pk %}">Abrir turma</a>
-              <form action="{% url 'release_spin' classroom.pk %}" method="post" class="inline-form">
-                {% csrf_token %}
-                <button class="button button-small button-gold" type="submit">Liberar giro</button>
-              </form>
             </div>
           </div>
         </article>

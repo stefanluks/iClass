@@ -116,6 +116,25 @@ class PlatformSecurityTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(Activity.objects.filter(classroom=classroom).exists())
 
+    def test_staff_user_can_create_and_open_a_classroom_from_the_platform(self):
+        admin = self.make_user("admin")
+        admin.is_staff = True
+        admin.save(update_fields=("is_staff",))
+        self.client.force_login(admin)
+
+        self.assertContains(self.client.get(reverse("home")), reverse("create_classroom"))
+        response = self.client.post(
+            reverse("create_classroom"),
+            {"name": "Turma do administrador", "description": "Criada pela plataforma."},
+        )
+
+        classroom = Classroom.objects.get(name="Turma do administrador")
+        self.assertRedirects(
+            response,
+            reverse("classroom_detail", args=(classroom.pk,)),
+        )
+        self.assertEqual(self.client.get(response.url).status_code, 200)
+
     def test_student_submission_ignores_forged_score_and_status(self):
         self.client.force_login(self.student)
         response = self.client.post(
