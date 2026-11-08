@@ -1,0 +1,24 @@
+{% extends "plataforma/base.html" %}
+{% block title %}Ranking{% endblock %}
+{% block content %}
+  <section class="welcome">
+    <div>
+      <div class="eyebrow">PLACAR DA COMUNIDADE</div>
+      <h1>Ranking de alunos</h1>
+      <p>Quem acumula mais pontos ocupa as primeiras posições.</p>
+    </div>
+  </section>
+
+  <section class="ranking-list" aria-label="Classificação dos alunos por pontos">
+    {% for student in students %}
+      <article class="ranking-row{% if forloop.counter <= 3 %} ranking-podium{% endif %}">
+        <span class="ranking-position" aria-label="{{ forloop.counter }}º lugar">{{ forloop.counter }}</span>
+        <span class="ranking-avatar" aria-hidden="true">{{ student.user.username|first|upper }}</span>
+        <strong class="ranking-name">{{ student.user.username }}</strong>
+        <span class="ranking-points"><strong>{{ student.points }}</strong> pontos</span>
+      </article>
+    {% empty %}
+      <div class="panel empty-state"><p>Ainda não há alunos no ranking.</p></div>
+    {% endfor %}
+  </section>
+{% endblock %}

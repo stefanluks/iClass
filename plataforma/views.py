@@ -89,6 +89,20 @@ def home(request):
     return render(request, "plataforma/home.html", context)
 
 
+@login_required
+def ranking(request):
+    students = (
+        Profile.objects.filter(
+            role=Profile.Role.STUDENT,
+            user__is_active=True,
+            user__is_staff=False,
+        )
+        .select_related("user")
+        .order_by("-points", "user__username")
+    )
+    return render(request, "plataforma/ranking.html", {"students": students})
+
+
 def signup(request):
     if request.user.is_authenticated:
         return redirect("home")

@@ -80,6 +80,15 @@ p { color: var(--muted); line-height: 1.65; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 30px 0 15px; }
 .section-heading h2 { margin: 0; }
 .section-heading a { font-size: 14px; font-weight: 600; }
+.ranking-list { display: grid; gap: 12px; }
+.ranking-row { display: flex; min-height: 76px; align-items: center; gap: 16px; padding: 14px 20px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); box-shadow: var(--shadow); }
+.ranking-podium { border-color: #e8ddbd; background: linear-gradient(110deg, #fffaf0, #fff 45%); }
+.ranking-position { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; border-radius: 50%; background: #f0effb; color: var(--violet-dark); font-weight: 700; }
+.ranking-podium .ranking-position { background: #f5e8c8; color: #966711; }
+.ranking-avatar { display: grid; width: 42px; height: 42px; flex: 0 0 42px; place-items: center; border-radius: 50%; background: #ecebfa; color: var(--violet-dark); font-size: 18px; font-weight: 700; }
+.ranking-name { overflow: hidden; color: var(--ink); text-overflow: ellipsis; }
+.ranking-points { margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.ranking-points strong { color: var(--ink); font-size: 17px; }
 .empty-state { color: var(--muted); }
 .empty-state h3 { color: var(--ink); }
 input, textarea, select { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #dfe3ed; border-radius: 9px; outline: none; background: #fff; color: var(--ink); }
