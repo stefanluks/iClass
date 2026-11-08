@@ -14,7 +14,10 @@
     <nav aria-label="Navegação principal">
       {% if user.is_authenticated %}
         <a href="{% url 'home' %}">Início</a>
-        {% if user.profile.role == "student" %}
+        {% if user.is_staff or user.profile.role == "teacher" %}
+          <a href="{% url 'create_classroom' %}">Criar turma</a>
+          <a href="{% url 'create_card' %}">Criar carta</a>
+        {% elif user.profile.role == "student" %}
           <a href="{% url 'trade_room' %}">Sala de trocas</a>
         {% endif %}
         <form class="nav-form" action="{% url 'logout' %}" method="post">
