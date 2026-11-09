@@ -29,6 +29,11 @@ urlpatterns = [
         name="submit_activity",
     ),
     path(
+        "respostas/<int:submission_id>/arquivo/",
+        views.submission_attachment,
+        name="submission_attachment",
+    ),
+    path(
         "respostas/<int:submission_id>/corrigir/",
         views.grade_submission,
         name="grade_submission",

@@ -1,7 +1,13 @@
+import warnings
+import zipfile
+from pathlib import Path
+
 from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import UserCreationForm
 from django.db.models import Q
+
+from PIL import Image, UnidentifiedImageError
 
 from .models import (
     Activity,
@@ -14,6 +20,9 @@ from .models import (
 )
 
 User = get_user_model()
+MAX_SUBMISSION_FILE_SIZE = 15 * 1024 * 1024
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
+DOCUMENT_EXTENSIONS = {".pdf", ".docx"}
 
 
 class StudentRegistrationForm(UserCreationForm):
@@ -36,13 +45,17 @@ class ClassroomForm(forms.ModelForm):
 class ActivityForm(forms.ModelForm):
     class Meta:
         model = Activity
-        fields = ("title", "description", "max_points")
+        fields = ("title", "description", "max_points", "answer_type")
         labels = {
             "title": "Título",
             "description": "Instruções",
             "max_points": "Pontuação máxima",
+            "answer_type": "Tipo de resposta",
         }
-        widgets = {"description": forms.Textarea(attrs={"rows": 5}), "max_points": forms.NumberInput(attrs={"min": 1, "max": 1000})}
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 5}),
+            "max_points": forms.NumberInput(attrs={"min": 1, "max": 1000}),
+        }
 
     def clean_max_points(self):
         points = self.cleaned_data["max_points"]
@@ -52,11 +65,89 @@ class ActivityForm(forms.ModelForm):
 
 
 class SubmissionForm(forms.ModelForm):
+    answer = forms.CharField(
+        required=False,
+        max_length=5000,
+        label="Sua resposta",
+        widget=forms.Textarea(attrs={"rows": 7, "maxlength": 5000}),
+    )
+    attachment = forms.FileField(required=False, label="Arquivo da resposta")
+
     class Meta:
         model = StudentSubmission
-        fields = ("answer",)
-        labels = {"answer": "Sua resposta"}
-        widgets = {"answer": forms.Textarea(attrs={"rows": 7, "maxlength": 5000})}
+        fields = ("answer", "attachment")
+
+    def __init__(self, *args, activity, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.activity = activity
+        if activity.answer_type == Activity.AnswerType.TEXT:
+            self.fields["answer"].required = True
+            self.fields.pop("attachment")
+        else:
+            self.fields["attachment"].required = True
+            self.fields.pop("answer")
+            extensions = (
+                ".jpg,.jpeg,.png,.webp"
+                if activity.answer_type == Activity.AnswerType.IMAGE
+                else ".pdf,.docx"
+            )
+            self.fields["attachment"].widget.attrs["accept"] = extensions
+
+    def clean_attachment(self):
+        attachment = self.cleaned_data.get("attachment")
+        if attachment is None:
+            return attachment
+        if attachment.size > MAX_SUBMISSION_FILE_SIZE:
+            raise forms.ValidationError("O arquivo deve ter no máximo 15 MB.")
+
+        extension = Path(attachment.name).suffix.lower()
+        if self.activity.answer_type == Activity.AnswerType.IMAGE:
+            if extension not in IMAGE_EXTENSIONS:
+                raise forms.ValidationError("Envie uma imagem JPG, PNG ou WEBP.")
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("error", Image.DecompressionBombWarning)
+                    image = Image.open(attachment)
+                    allowed_extensions = {
+                        "JPEG": {".jpg", ".jpeg"},
+                        "PNG": {".png"},
+                        "WEBP": {".webp"},
+                    }
+                    if extension not in allowed_extensions.get(image.format, set()):
+                        raise forms.ValidationError("O conteúdo enviado não é uma imagem permitida.")
+                    image.verify()
+            except (
+                Image.DecompressionBombError,
+                Image.DecompressionBombWarning,
+                UnidentifiedImageError,
+                OSError,
+            ) as error:
+                raise forms.ValidationError("A imagem está inválida ou não pôde ser lida.") from error
+            finally:
+                attachment.seek(0)
+        elif self.activity.answer_type == Activity.AnswerType.DOCUMENT:
+            if extension == ".pdf":
+                if not attachment.read(5).startswith(b"%PDF-"):
+                    raise forms.ValidationError("O arquivo não parece ser um PDF válido.")
+            elif extension == ".docx":
+                try:
+                    with zipfile.ZipFile(attachment) as document:
+                        entries = document.infolist()
+                        if (
+                            len(entries) > 2000
+                            or sum(entry.file_size for entry in entries) > 100 * 1024 * 1024
+                            or "[Content_Types].xml" not in document.namelist()
+                            or "word/document.xml" not in document.namelist()
+                        ):
+                            raise forms.ValidationError("O arquivo DOCX é inválido.")
+                        if document.testzip() is not None:
+                            raise forms.ValidationError("O arquivo DOCX está corrompido.")
+                except (zipfile.BadZipFile, OSError, RuntimeError) as error:
+                    raise forms.ValidationError("O arquivo não parece ser um DOCX válido.") from error
+            else:
+                raise forms.ValidationError("Envie um documento PDF ou DOCX.")
+            attachment.seek(0)
+        return attachment
 
 
 class GradeForm(forms.Form):

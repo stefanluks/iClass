@@ -198,11 +198,14 @@ input:focus, textarea:focus, select:focus { border-color: #968be8; box-shadow: 0
 .back-link { display: inline-block; margin-bottom: 18px; font-size: 14px; font-weight: 600; }
 .activity-panel { margin-bottom: 24px; }
 .activity-panel h1 { font-size: 36px; }
+.activity-answer-panel { width: 100%; }
 .preserve-lines { white-space: pre-wrap; overflow-wrap: anywhere; }
 .page-actions { margin-bottom: 26px; }
 .stack { display: grid; gap: 14px; }
 .submission-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
 .submission-heading h2, .submission-heading h3 { margin: 0; }
+.submission-image { display: block; width: min(100%, 560px); max-height: 70vh; margin: 12px 0; border: 1px solid var(--line); border-radius: 12px; object-fit: contain; }
+.submission-file-link { margin: 10px 0; }
 .status { padding: 5px 9px; border-radius: 999px; background: #f0effb; color: var(--violet-dark); font-size: 11px; font-weight: 700; }
 .status-approved { background: #e7f6ec; color: #23804a; }
 .status-rejected { background: #fff0ef; color: #b64b4b; }

@@ -1,8 +1,18 @@
 import secrets
+import uuid
+from pathlib import Path
 
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+
+
+def submission_upload_path(instance, filename):
+    extension = Path(filename).suffix.lower()
+    return (
+        f"submissions/activity_{instance.activity_id}/"
+        f"student_{instance.student_id}/{uuid.uuid4().hex}{extension}"
+    )
 
 
 def generate_join_code():
@@ -58,10 +68,20 @@ class Enrollment(models.Model):
 
 
 class Activity(models.Model):
+    class AnswerType(models.TextChoices):
+        TEXT = "text", "Texto"
+        IMAGE = "image", "Imagem"
+        DOCUMENT = "document", "Documento"
+
     classroom = models.ForeignKey(Classroom, on_delete=models.CASCADE, related_name="activities")
     title = models.CharField(max_length=160)
     description = models.TextField()
     max_points = models.PositiveIntegerField(default=10)
+    answer_type = models.CharField(
+        max_length=10,
+        choices=AnswerType.choices,
+        default=AnswerType.TEXT,
+    )
     is_open = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -82,7 +102,8 @@ class StudentSubmission(models.Model):
     student = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="submissions"
     )
-    answer = models.TextField(max_length=5000)
+    answer = models.TextField(max_length=5000, blank=True, default="")
+    attachment = models.FileField(upload_to=submission_upload_path, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
     points_awarded = models.PositiveIntegerField(default=0)
     feedback = models.CharField(max_length=500, blank=True)

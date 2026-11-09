@@ -1,4 +1,5 @@
 from functools import wraps
+from pathlib import Path
 
 from django.contrib import messages
 from django.contrib.auth import login
@@ -6,7 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.db.models import Q
-from django.http import HttpResponse, JsonResponse
+from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
@@ -225,20 +226,67 @@ def submit_activity(request, activity_id):
         messages.error(request, "Você já enviou uma resposta para esta atividade.")
         return redirect("activity_detail", activity_id=activity.pk)
 
-    form = SubmissionForm(request.POST)
+    form = SubmissionForm(request.POST, request.FILES, activity=activity)
     if form.is_valid():
+        submission = form.save(commit=False)
+        submission.activity = activity
+        submission.student = request.user
         try:
             with transaction.atomic():
-                submission = form.save(commit=False)
-                submission.activity = activity
-                submission.student = request.user
                 submission.save()
             messages.success(request, "Resposta enviada para correção.")
         except IntegrityError:
+            if submission.attachment:
+                submission.attachment.delete(save=False)
             messages.error(request, "Você já enviou uma resposta para esta atividade.")
     else:
-        messages.error(request, "Revise sua resposta antes de enviar.")
+        errors = [
+            str(error)
+            for field_errors in form.errors.values()
+            for error in field_errors
+        ]
+        messages.error(
+            request,
+            " ".join(errors) if errors else "Revise sua resposta antes de enviar.",
+        )
     return redirect("activity_detail", activity_id=activity.pk)
+
+
+@login_required
+@require_GET
+def submission_attachment(request, submission_id):
+    submission = get_object_or_404(
+        StudentSubmission.objects.select_related("activity__classroom"),
+        pk=submission_id,
+    )
+    classroom = submission.activity.classroom
+    teacher_view = (
+        (request.user.is_staff or has_role(request.user, Profile.Role.TEACHER))
+        and classroom.teacher_id == request.user.pk
+    )
+    student_view = (
+        has_role(request.user, Profile.Role.STUDENT)
+        and submission.student_id == request.user.pk
+        and classroom.is_active
+        and Enrollment.objects.filter(classroom=classroom, student=request.user).exists()
+    )
+    if not teacher_view and not student_view:
+        raise PermissionDenied
+    if not submission.attachment:
+        raise PermissionDenied
+
+    extension = Path(submission.attachment.name).suffix.lower()
+    image_types = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+    content_type = image_types.get(extension, "application/octet-stream")
+    response = FileResponse(
+        submission.attachment.open("rb"),
+        as_attachment=extension not in image_types,
+        filename=f"resposta{extension}",
+        content_type=content_type,
+    )
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 @teacher_required

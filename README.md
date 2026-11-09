@@ -26,7 +26,10 @@ Configure o interpretador do VS Code para `.venv\Scripts\python.exe`. O banco
 ## Regras principais
 
 - Professores criam turmas e atividades; só estudantes inscritos podem enviar
-  uma resposta. A correção é feita pelo professor responsável pela turma.
+  uma resposta. Ao criar a atividade, o professor define se a resposta será
+  texto, imagem (JPG/PNG/WEBP) ou documento (PDF/DOCX). Arquivos têm limite de
+  15 MB e só podem ser acessados pelo aluno autor e pelo professor da turma.
+  A correção é feita pelo professor responsável pela turma.
 - Pontos e resultados são calculados no servidor. Uma resposta aprovada só
   credita pontos uma vez; valores enviados pelo navegador são ignorados.
 - Alunos abrem pacotes na Coleção por 1 ponto cada. A carta é sorteada no

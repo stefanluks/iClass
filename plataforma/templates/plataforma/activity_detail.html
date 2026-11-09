@@ -3,7 +3,7 @@
 {% block content %}
   <a class="back-link" href="{% url 'classroom_detail' activity.classroom.pk %}">← Voltar para a turma</a>
   <section class="panel activity-panel">
-    <div class="eyebrow">ATIVIDADE · ATÉ {{ activity.max_points }} PONTOS</div>
+    <div class="eyebrow">ATIVIDADE · RESPOSTA EM {{ activity.get_answer_type_display|upper }} · ATÉ {{ activity.max_points }} PONTOS</div>
     <h1>{{ activity.title }}</h1>
     <p class="preserve-lines">{{ activity.description }}</p>
   </section>
@@ -17,7 +17,18 @@
             <h3>{{ submission.student.username }}</h3>
             <span class="status status-{{ submission.status }}">{{ submission.get_status_display }}</span>
           </div>
-          <p class="preserve-lines">{{ submission.answer }}</p>
+          {% if submission.answer %}
+            <p class="preserve-lines">{{ submission.answer }}</p>
+          {% endif %}
+          {% if submission.attachment %}
+            {% if activity.answer_type == "image" %}
+              <a href="{% url 'submission_attachment' submission.pk %}" target="_blank" rel="noopener">
+                <img class="submission-image" src="{% url 'submission_attachment' submission.pk %}" alt="Imagem enviada por {{ submission.student.username }}">
+              </a>
+            {% else %}
+              <a class="button button-small button-quiet submission-file-link" href="{% url 'submission_attachment' submission.pk %}">Baixar documento</a>
+            {% endif %}
+          {% endif %}
           {% if submission.status == "pending" %}
             <form action="{% url 'grade_submission' submission.pk %}" method="post" class="grade-form">
               {% csrf_token %}
@@ -48,7 +59,18 @@
         <h2>Sua resposta</h2>
         <span class="status status-{{ submission.status }}">{{ submission.get_status_display }}</span>
       </div>
-      <p class="preserve-lines">{{ submission.answer }}</p>
+      {% if submission.answer %}
+        <p class="preserve-lines">{{ submission.answer }}</p>
+      {% endif %}
+      {% if submission.attachment %}
+        {% if activity.answer_type == "image" %}
+          <a href="{% url 'submission_attachment' submission.pk %}" target="_blank" rel="noopener">
+            <img class="submission-image" src="{% url 'submission_attachment' submission.pk %}" alt="Imagem enviada na resposta">
+          </a>
+        {% else %}
+          <a class="button button-small button-quiet submission-file-link" href="{% url 'submission_attachment' submission.pk %}">Baixar documento</a>
+        {% endif %}
+      {% endif %}
       {% if submission.status == "pending" %}
         <p>Seu professor ainda vai corrigir esta atividade.</p>
       {% else %}
@@ -57,14 +79,28 @@
       {% endif %}
     </section>
   {% elif activity.is_open %}
-    <section class="panel form-panel">
+    <section class="panel form-panel activity-answer-panel">
       <h2>Enviar sua resposta</h2>
-      <form action="{% url 'submit_activity' activity.pk %}" method="post">
+      <form action="{% url 'submit_activity' activity.pk %}" method="post" enctype="multipart/form-data">
         {% csrf_token %}
-        <div class="field">
-          <label for="answer">Sua resposta</label>
-          <textarea id="answer" name="answer" maxlength="5000" rows="7" required></textarea>
-        </div>
+        {% if activity.answer_type == "text" %}
+          <div class="field">
+            <label for="answer">Sua resposta</label>
+            <textarea id="answer" name="answer" maxlength="5000" rows="7" required></textarea>
+          </div>
+        {% elif activity.answer_type == "image" %}
+          <div class="field">
+            <label for="attachment">Imagem da resposta</label>
+            <input id="attachment" name="attachment" type="file" accept=".jpg,.jpeg,.png,.webp" required>
+            <div class="help-text">JPG, PNG ou WEBP. Tamanho máximo: 15 MB.</div>
+          </div>
+        {% else %}
+          <div class="field">
+            <label for="attachment">Documento da resposta</label>
+            <input id="attachment" name="attachment" type="file" accept=".pdf,.docx" required>
+            <div class="help-text">PDF ou DOCX. Tamanho máximo: 15 MB.</div>
+          </div>
+        {% endif %}
         <button class="button" type="submit">Enviar para correção</button>
       </form>
     </section>
