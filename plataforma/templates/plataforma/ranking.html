@@ -15,7 +15,7 @@
         <span class="ranking-position" aria-label="{{ forloop.counter }}º lugar">{{ forloop.counter }}</span>
         <span class="ranking-avatar" aria-hidden="true">{{ student.user.username|first|upper }}</span>
         <strong class="ranking-name">{{ student.user.username }}</strong>
-        <span class="ranking-points"><strong>{{ student.points }}</strong> pontos</span>
+        <span class="ranking-points"><strong>{{ student.total_points }}</strong> pontos</span>
       </article>
     {% empty %}
       <div class="panel empty-state"><p>Ainda não há alunos no ranking.</p></div>

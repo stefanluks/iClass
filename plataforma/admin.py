@@ -22,7 +22,7 @@ class ProfileInline(admin.StackedInline):
     model = Profile
     can_delete = False
     extra = 0
-    readonly_fields = ("points",)
+    readonly_fields = ("points", "total_points")
 
 
 admin.site.unregister(User)

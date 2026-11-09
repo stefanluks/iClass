@@ -88,7 +88,7 @@ def ranking(request):
             user__is_staff=False,
         )
         .select_related("user")
-        .order_by("-points", "user__username")
+        .order_by("-total_points", "user__username")
     )
     return render(request, "plataforma/ranking.html", {"students": students})
 

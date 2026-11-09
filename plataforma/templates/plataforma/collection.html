@@ -17,7 +17,7 @@
     <div>
       <div class="eyebrow">PACOTES DE CARTAS</div>
       <h2 id="pack-title">Pronto para descobrir sua próxima carta?</h2>
-      <p>Você tem <strong>{{ points }}</strong> ponto{{ points|pluralize }}. Cada pacote custa 1 ponto.</p>
+      <p>Sua carteira tem <strong>{{ points }}</strong> ponto{{ points|pluralize }}. Cada pacote custa 1 ponto.</p>
     </div>
     <form action="{% url 'spin' %}" method="post">
       {% csrf_token %}

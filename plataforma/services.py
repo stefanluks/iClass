@@ -45,7 +45,8 @@ def approve_submission(*, submission_id, teacher, action, points_awarded, feedba
             submission.status = StudentSubmission.Status.APPROVED
             submission.points_awarded = points_awarded
             Profile.objects.filter(user=submission.student).update(
-                points=F("points") + points_awarded
+                points=F("points") + points_awarded,
+                total_points=F("total_points") + points_awarded,
             )
         elif action == "reject":
             submission.status = StudentSubmission.Status.REJECTED
