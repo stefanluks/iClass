@@ -27,7 +27,6 @@ if not DEBUG and not configured_secret_key:
 SECRET_KEY = configured_secret_key or get_random_secret_key()
 
 ALLOWED_HOSTS = [
-    "https://iclass-8hg3.onrender.com/",
     host.strip()
     for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
     if host.strip()
