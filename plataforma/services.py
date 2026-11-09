@@ -113,12 +113,87 @@ def draw_card(*, student):
     return Spin.objects.create(student=student, card=card)
 
 
+def _forfeit_spin(spin):
+    card = spin.card
+    spin.status = Spin.Status.FORFEITED
+    spin.save(update_fields=("status",))
+    if card is not None:
+        card.delete()
+
+
+@transaction.atomic
+def start_spin_reveal(*, student, spin_id):
+    spin = (
+        Spin.objects.select_for_update()
+        .select_related("card__definition")
+        .filter(pk=spin_id, student=student)
+        .first()
+    )
+    if spin is None:
+        return None, False
+    if spin.status == Spin.Status.PENDING:
+        spin.status = Spin.Status.OPENING
+        spin.save(update_fields=("status",))
+        return spin, False
+    if spin.status == Spin.Status.OPENING:
+        _forfeit_spin(spin)
+        return None, True
+    if spin.status == Spin.Status.FORFEITED:
+        return None, False
+    return None, False
+
+
+@transaction.atomic
+def claim_spin(*, student, spin_id):
+    spin = (
+        Spin.objects.select_for_update()
+        .filter(pk=spin_id, student=student, status=Spin.Status.OPENING)
+        .first()
+    )
+    if spin is None or spin.card_id is None:
+        return False
+    spin.status = Spin.Status.CLAIMED
+    spin.save(update_fields=("status",))
+    return True
+
+
+@transaction.atomic
+def forfeit_spin(*, student, spin_id):
+    spin = (
+        Spin.objects.select_for_update()
+        .filter(
+            pk=spin_id,
+            student=student,
+            status__in=(Spin.Status.PENDING, Spin.Status.OPENING),
+        )
+        .first()
+    )
+    if spin is None:
+        return False
+    _forfeit_spin(spin)
+    return True
+
+
+@transaction.atomic
+def forfeit_unresolved_spins(*, student):
+    spins = Spin.objects.select_for_update().filter(
+        student=student,
+        status__in=(Spin.Status.PENDING, Spin.Status.OPENING),
+    )
+    count = 0
+    for spin in spins:
+        _forfeit_spin(spin)
+        count += 1
+    return count
+
+
 @transaction.atomic
 def send_card_gift(*, sender, card_id, recipient_username):
     card = (
         CardInstance.objects.select_for_update()
         .select_related("owner", "definition")
         .filter(pk=card_id)
+        .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
         .first()
     )
     if card is None:

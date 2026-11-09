@@ -34,6 +34,16 @@ urlpatterns = [
         name="grade_submission",
     ),
     path("colecao/abrir-pacote/", views.spin, name="spin"),
+    path(
+        "colecao/abertura/<int:spin_id>/finalizar/",
+        views.finish_spin,
+        name="finish_spin",
+    ),
+    path(
+        "colecao/abertura/<int:spin_id>/abandonar/",
+        views.abandon_spin,
+        name="abandon_spin",
+    ),
     path("cartas/criar/", views.create_card, name="create_card"),
     path("colecao/", views.collection, name="collection"),
     path("colecao/presentear/", views.send_gift, name="send_gift"),

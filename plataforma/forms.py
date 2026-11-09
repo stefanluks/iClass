@@ -8,6 +8,7 @@ from .models import (
     CardDefinition,
     CardInstance,
     Classroom,
+    Spin,
     StudentSubmission,
     TradingOffer,
 )
@@ -112,7 +113,9 @@ class CardGiftForm(forms.Form):
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["card"].queryset = (
-            CardInstance.objects.filter(owner=user)
+            CardInstance.objects.filter(owner=user).filter(
+                Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED)
+            )
             .exclude(
                 Q(offers_made__status=TradingOffer.Status.PENDING)
                 | Q(offers_requested__status=TradingOffer.Status.PENDING)

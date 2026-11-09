@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Abertura de pacote</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: "Segoe UI", Tahoma, sans-serif;
+      background: #070a16;
+      color: #fff;
+      --art-height: min(58vh, 560px);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-width: 320px;
+      min-height: 100vh;
+      margin: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(ellipse at 50% 48%, #24244f 0, #10152b 48%, #070a16 100%);
+    }
+
+    button { font: inherit; }
+
+    .screen {
+      position: fixed;
+      z-index: 1;
+      inset: 0;
+      display: grid;
+      overflow: hidden;
+      place-items: center;
+      isolation: isolate;
+      background:
+        radial-gradient(ellipse at 50% 53%, rgb(91 63 200 / 17%), transparent 45%),
+        radial-gradient(ellipse at 50% 100%, rgb(36 207 255 / 9%), transparent 48%);
+    }
+
+    .screen::before {
+      position: absolute;
+      z-index: -2;
+      inset: -50%;
+      background: repeating-conic-gradient(
+        from 0deg at 50% 50%,
+        transparent 0deg 9deg,
+        rgb(110 131 255 / 10%) 10deg,
+        transparent 12deg 20deg
+      );
+      opacity: .48;
+      animation: rays 42s linear infinite;
+      content: "";
+    }
+
+    .screen::after {
+      position: absolute;
+      z-index: 5;
+      inset: 0;
+      background: radial-gradient(ellipse, transparent 34%, rgb(0 0 0 / 48%) 100%);
+      content: "";
+      pointer-events: none;
+    }
+
+    .whiteout,
+    .white-shards {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .whiteout {
+      z-index: 6;
+      background: #fff;
+      opacity: 0;
+    }
+
+    .white-shards {
+      z-index: 7;
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      grid-template-rows: repeat(6, 1fr);
+      overflow: hidden;
+    }
+
+    .white-shards i {
+      margin: -1px;
+      background: #fff;
+      opacity: 0;
+    }
+
+    .screen-glow {
+      position: absolute;
+      z-index: -1;
+      width: min(78vw, 600px);
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgb(105 76 255 / 27%), rgb(38 203 255 / 9%) 42%, transparent 70%);
+      filter: blur(28px);
+      animation: ambient-glow 3.2s ease-in-out infinite alternate;
+    }
+
+    .spark-field {
+      position: absolute;
+      z-index: 2;
+      inset: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .spark-field i {
+      position: absolute;
+      top: var(--y);
+      left: var(--x);
+      width: var(--size);
+      height: var(--size);
+      border-radius: 50%;
+      background: hsl(var(--hue) 100% 78%);
+      box-shadow:
+        0 0 8px 3px hsl(var(--hue) 100% 68%),
+        0 0 26px 9px hsl(var(--hue) 100% 58% / 65%);
+      opacity: 0;
+      animation: spark-drift var(--duration) var(--delay) ease-out infinite;
+    }
+
+    .display {
+      position: absolute;
+      z-index: 3;
+      top: 50%;
+      left: 50%;
+      display: flex;
+      width: 100%;
+      flex-direction: column;
+      align-items: center;
+      gap: 22px;
+      transform: translate(-50%, -50%);
+    }
+
+    .package-wrap,
+    .revealed-card {
+      position: relative;
+      width: auto;
+      height: var(--art-height);
+      max-width: 78vw;
+      aspect-ratio: 1064 / 1478;
+      overflow: hidden;
+      border: 2px solid rgb(185 153 255 / 88%);
+      border-radius: 14px;
+      background: transparent;
+      box-shadow:
+        0 0 22px rgb(143 93 255 / 56%),
+        0 0 70px rgb(94 111 255 / 38%);
+    }
+
+    .package-wrap {
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+      animation: package-idle 3.8s ease-in-out infinite;
+    }
+
+    .package-wrap::after {
+      position: absolute;
+      z-index: 3;
+      inset: 0;
+      background: #fff;
+      opacity: 0;
+      content: "";
+      pointer-events: none;
+    }
+
+    .package-image,
+    .revealed-card img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: fill;
+    }
+
+    .package-light {
+      position: absolute;
+      z-index: 2;
+      top: -25%;
+      bottom: -25%;
+      left: -65%;
+      width: 44%;
+      background: linear-gradient(
+        105deg,
+        transparent 0%,
+        rgb(255 255 255 / 6%) 24%,
+        rgb(222 224 255 / 96%) 49%,
+        rgb(182 154 255 / 40%) 59%,
+        transparent 82%
+      );
+      filter: blur(9px);
+      transform: skewX(-15deg);
+      pointer-events: none;
+      animation: package-light-pass 4.8s 1s ease-in-out infinite;
+    }
+
+    .open-button,
+    .collection-button {
+      display: inline-flex;
+      min-width: 190px;
+      min-height: 54px;
+      align-items: center;
+      justify-content: center;
+      padding: 0 28px;
+      border: 1px solid rgb(163 246 255 / 72%);
+      border-radius: 13px;
+      background: linear-gradient(110deg, #18aa9d, #6552dc);
+      box-shadow: 0 0 25px rgb(66 221 255 / 44%);
+      color: #fff;
+      font-size: 17px;
+      font-weight: 850;
+      text-align: center;
+      text-decoration: none;
+      cursor: pointer;
+      transition: filter .16s ease, transform .16s ease;
+    }
+
+    .open-button:hover,
+    .collection-button:hover {
+      filter: brightness(1.14);
+      transform: translateY(-2px);
+    }
+
+    .open-button:focus-visible,
+    .collection-button:focus-visible {
+      outline: 3px solid #fff;
+      outline-offset: 4px;
+    }
+
+    .revealed-card {
+      --rarity: #d4af37;
+      display: none;
+      border-color: var(--rarity);
+      box-shadow:
+        0 0 20px var(--rarity),
+        0 0 64px var(--rarity),
+        0 0 130px rgb(76 222 255 / 52%);
+      opacity: 0;
+      transform: scale(.2) rotateY(90deg);
+    }
+
+    .collection-button {
+      display: none;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(14px);
+    }
+
+    .screen.opening::after { opacity: 0; }
+    .screen.opening .package-wrap { animation: package-open 2.1s ease-in both; }
+    .screen.opening .package-wrap::after { animation: package-whiten 2.1s ease-in both; }
+    .screen.opening .package-light { animation: package-light-burst 2.1s ease-in both; }
+    .screen.opening .whiteout { animation: full-screen-flash 2.1s ease-in-out both; }
+    .screen.opening .white-shards i { animation: white-shard-break .8s var(--delay) ease-in forwards; }
+    .screen.opening .open-button { visibility: hidden; }
+    .screen.opening .spark-field i { animation-name: spark-burst; }
+    .screen.swapping .package-wrap,
+    .screen.swapping .open-button { display: none; }
+    .screen.swapping .revealed-card {
+      display: block;
+      opacity: 1;
+      transform: none;
+    }
+    .screen.result .package-wrap,
+    .screen.result .open-button { display: none; }
+    .screen.result .revealed-card {
+      display: block;
+      opacity: 1;
+      transform: none;
+    }
+    .screen.result .collection-button {
+      display: inline-flex;
+      animation: collection-button-in .5s .55s ease-out forwards;
+      pointer-events: auto;
+    }
+
+    @keyframes rays { to { transform: rotate(360deg); } }
+    @keyframes ambient-glow {
+      from { opacity: .45; transform: scale(.9); }
+      to { opacity: 1; transform: scale(1.12); }
+    }
+    @keyframes package-idle {
+      0%, 92%, 100% { transform: translateX(0) rotate(0) scale(1); }
+      94% { transform: translateX(-4px) rotate(-1deg) scale(1.015); }
+      96% { transform: translateX(4px) rotate(1deg) scale(1.015); }
+      98% { transform: translateX(-2px) rotate(0) scale(1); }
+    }
+    @keyframes package-light-pass {
+      0%, 18% { left: -65%; opacity: 0; }
+      28% { opacity: 1; }
+      54% { left: 125%; opacity: .95; }
+      55%, 100% { left: 125%; opacity: 0; }
+    }
+    @keyframes package-open {
+      0%, 8% { opacity: 1; transform: scale(1) rotate(0); }
+      14% { transform: scale(1.04) rotate(-3deg); }
+      20% { transform: scale(1.06) rotate(3deg); }
+      26% { transform: scale(1.08) rotate(-2deg); }
+      34%, 62% { opacity: 1; transform: scale(1.12); }
+      74% { opacity: .8; transform: scale(1.18); }
+      100% { opacity: 0; transform: scale(1.25); }
+    }
+    @keyframes package-whiten {
+      0%, 18% { opacity: 0; }
+      42%, 66% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+    @keyframes full-screen-flash {
+      0%, 35% { opacity: 0; }
+      62%, 70% { opacity: 1; }
+      100% { opacity: 0; }
+    }
+    @keyframes white-shard-break {
+      0%, 12% { opacity: 1; transform: translate(0, 0) rotate(0) scale(1); }
+      100% { opacity: 0; transform: translate(var(--dx), var(--dy)) rotate(var(--rotation)) scale(.15); }
+    }
+    @keyframes package-light-burst {
+      0%, 20% { opacity: .8; }
+      62% { opacity: 1; filter: blur(5px) brightness(3); }
+      100% { opacity: 0; transform: translateX(180%) skewX(-15deg); }
+    }
+    @keyframes spark-drift {
+      0%, 100% { opacity: 0; transform: translateY(28px) scale(.3); }
+      35% { opacity: .5; }
+      70% { opacity: .8; }
+    }
+    @keyframes spark-burst {
+      0% { opacity: 0; transform: translate3d(0, 30px, 0) scale(.2); }
+      12% { opacity: 1; }
+      76% { opacity: .9; }
+      100% { opacity: 0; transform: translate3d(var(--dx), var(--dy), 0) scale(1.4); }
+    }
+    @keyframes card-reveal {
+      0% { opacity: 0; transform: scale(.2) rotateY(90deg); }
+      52% { opacity: 1; transform: scale(1.07) rotateY(-12deg); }
+      74%, 100% { opacity: 1; transform: scale(1) rotateY(0); }
+    }
+    @keyframes collection-button-in {
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @media (max-width: 600px) {
+      :root { --art-height: min(55vh, 460px); }
+      .display { gap: 18px; }
+      .package-wrap,
+      .revealed-card { max-width: 72vw; }
+    }
+
+    @media (max-height: 520px) {
+      :root { --art-height: 48vh; }
+      .display { gap: 10px; }
+      .open-button,
+      .collection-button { min-height: 42px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        scroll-behavior: auto !important;
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="screen" id="screen">
+    <div class="screen-glow" aria-hidden="true"></div>
+    <div class="spark-field" id="spark-field" aria-hidden="true"></div>
+    <div class="whiteout" aria-hidden="true"></div>
+    <div class="white-shards" id="white-shards" aria-hidden="true"></div>
+
+    <section class="display" aria-label="Pacote de cartas">
+      <div class="package-wrap" id="package-wrap">
+        <img
+          class="package-image"
+          src="plataforma/static/cartas/pacote.png"
+          alt=""
+        >
+        <span class="package-light" aria-hidden="true"></span>
+      </div>
+
+      <button class="open-button" id="open-button" type="button">Abrir Pacote</button>
+
+      <div class="revealed-card" id="revealed-card" aria-hidden="true">
+        <img id="revealed-image" src="" alt="">
+      </div>
+
+      <a class="collection-button" href="http://localhost:8000/colecao/">Minha Coleção</a>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      const cardImages = [
+        "plataforma/static/cartas/python-laco-infinito.png",
+        "plataforma/static/cartas/javascript-event-loop.png",
+        "plataforma/static/cartas/sql-query-planner.png",
+        "plataforma/static/cartas/django-guardiao-rotas.png",
+        "plataforma/static/cartas/rust-memoria-lendaria.png",
+        "plataforma/static/cartas/tfan-studios.png",
+      ];
+
+      const screen = document.getElementById("screen");
+      const openButton = document.getElementById("open-button");
+      const revealedImage = document.getElementById("revealed-image");
+      const sparkField = document.getElementById("spark-field");
+      const whiteShards = document.getElementById("white-shards");
+      let isOpening = false;
+
+      for (let index = 0; index < 88; index += 1) {
+        const spark = document.createElement("i");
+        spark.style.setProperty("--x", `${Math.random() * 100}%`);
+        spark.style.setProperty("--y", `${Math.random() * 100}%`);
+        spark.style.setProperty("--size", `${2 + Math.random() * 7}px`);
+        spark.style.setProperty("--hue", `${175 + Math.random() * 165}`);
+        spark.style.setProperty("--dx", `${(Math.random() - .5) * 420}px`);
+        spark.style.setProperty("--dy", `${-100 - Math.random() * 650}px`);
+        spark.style.setProperty("--duration", `${1.2 + Math.random() * 2.2}s`);
+        spark.style.setProperty("--delay", `${Math.random() * 1.8}s`);
+        sparkField.append(spark);
+      }
+
+      for (let index = 0; index < 48; index += 1) {
+        const shard = document.createElement("i");
+        shard.style.setProperty("--dx", `${(Math.random() - .5) * 900}px`);
+        shard.style.setProperty("--dy", `${(Math.random() - .5) * 900}px`);
+        shard.style.setProperty("--rotation", `${(Math.random() - .5) * 180}deg`);
+        shard.style.setProperty("--delay", `${1.2 + Math.random() * .15}s`);
+        whiteShards.append(shard);
+      }
+
+      for (const imagePath of [...cardImages, "plataforma/static/cartas/pacote.png"]) {
+        const image = new Image();
+        image.src = imagePath;
+      }
+
+      openButton.addEventListener("click", () => {
+        if (isOpening) return;
+        isOpening = true;
+
+        const cardImage = cardImages[Math.floor(Math.random() * cardImages.length)];
+        revealedImage.src = cardImage;
+        revealedImage.alt = "";
+        screen.classList.add("opening");
+
+        window.setTimeout(() => {
+          screen.classList.add("swapping");
+          document.getElementById("revealed-card").setAttribute("aria-hidden", "false");
+        }, 1400);
+
+        window.setTimeout(() => {
+          screen.classList.remove("opening", "swapping");
+          screen.classList.add("result");
+        }, 2300);
+      });
+    })();
+  </script>
+</body>
+</html>

@@ -82,8 +82,8 @@ class CardGiftAdmin(admin.ModelAdmin):
 
 @admin.register(Spin)
 class SpinAdmin(admin.ModelAdmin):
-    list_display = ("student", "release", "card", "created_at")
-    readonly_fields = ("student", "release", "card", "created_at")
+    list_display = ("student", "release", "card", "status", "created_at")
+    readonly_fields = ("student", "release", "card", "status", "created_at")
 
 
 @admin.register(TradingOffer)

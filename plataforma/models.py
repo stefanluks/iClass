@@ -185,6 +185,12 @@ class CardGift(models.Model):
 
 
 class Spin(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pendente"
+        OPENING = "opening", "Em abertura"
+        CLAIMED = "claimed", "Adicionada à coleção"
+        FORFEITED = "forfeited", "Perdida"
+
     release = models.ForeignKey(
         SpinRelease,
         on_delete=models.CASCADE,
@@ -195,7 +201,18 @@ class Spin(models.Model):
     student = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="spins"
     )
-    card = models.OneToOneField(CardInstance, on_delete=models.PROTECT, related_name="spin")
+    card = models.OneToOneField(
+        CardInstance,
+        on_delete=models.SET_NULL,
+        related_name="spin",
+        null=True,
+        blank=True,
+    )
+    status = models.CharField(
+        max_length=10,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -205,7 +222,8 @@ class Spin(models.Model):
         ordering = ["-created_at"]
 
     def __str__(self):
-        return f"{self.student.username} — {self.card.definition.name}"
+        card_name = self.card.definition.name if self.card_id else self.get_status_display()
+        return f"{self.student.username} — {card_name}"
 
 
 class TradingOffer(models.Model):

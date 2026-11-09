@@ -28,49 +28,92 @@
   </section>
 
   {% if opened_spin %}
-    <section class="pack-opening-screen" role="dialog" aria-modal="true" aria-labelledby="pack-reveal-title">
-      <div class="pack-opening-grid" aria-hidden="true"></div>
-      <div class="pack-opening-particles" aria-hidden="true">
-        <span>&lt;/&gt;</span><span>01</span><span>&amp;&amp;</span><span>if</span>
-        <span>{ }</span><span>0101</span><span>!=</span><span>λ</span>
-        <span>++</span><span>0xF</span><span>;</span><span>=> </span>
-      </div>
+    <section class="pack-reveal-screen" role="dialog" aria-modal="true" aria-labelledby="pack-reveal-title">
+      <div class="pack-reveal-rays" aria-hidden="true"></div>
+      <div class="pack-reveal-sparks" id="pack-reveal-sparks" aria-hidden="true"></div>
+      <div class="pack-reveal-whiteout" aria-hidden="true"></div>
+      <div class="pack-reveal-shards" id="pack-reveal-shards" aria-hidden="true"></div>
 
-      <div class="pack-opening-content" aria-live="polite">
-        <div class="pack-opening-heading">
-          <div class="pack-opening-kicker">DROP INICIADO · RNG CONCLUÍDO</div>
-          <h2>Um novo item apareceu!</h2>
+      <div class="pack-reveal-display">
+        <div class="pack-reveal-package" aria-hidden="true">
+          <img src="{% static 'cartas/pacote.png' %}" alt="">
+          <span class="pack-reveal-package-light"></span>
         </div>
 
-        <div class="pack-chest-scene" aria-hidden="true">
-          <div class="pack-chest-aura"></div>
-          <div class="pack-chest">
-            <div class="pack-chest-back"></div>
-            <div class="pack-chest-lid"></div>
-            <div class="pack-chest-base"></div>
-            <div class="pack-chest-lock"></div>
-          </div>
-          <article class="collectible pack-loot-card{% if opened_spin.card.definition.image %} collectible-with-art{% else %} collectible-no-art{% endif %}" style="--card-color: {{ opened_spin.card.color }}">
-            {% if opened_spin.card.definition.image %}
-              <h3 class="visually-hidden" id="pack-reveal-title">{{ opened_spin.card.definition.name }}</h3>
-              <img
-                class="card-art pack-loot-art"
-                src="{% static opened_spin.card.definition.image %}"
-                alt="{{ opened_spin.card.definition.name }} — raridade {{ opened_spin.card.definition.rarity }}. {{ opened_spin.card.definition.description }}"
-              >
-            {% else %}
-              <div class="pack-card-symbol" aria-hidden="true">&lt;/&gt;</div>
+        <article class="pack-reveal-card" style="--card-color: {{ opened_spin.card.color }}">
+          {% if opened_spin.card.definition.image %}
+            <h2 class="visually-hidden" id="pack-reveal-title">{{ opened_spin.card.definition.name }}</h2>
+            <img
+              class="pack-reveal-card-art"
+              src="{% static opened_spin.card.definition.image %}"
+              alt="{{ opened_spin.card.definition.name }} — raridade {{ opened_spin.card.definition.rarity }}. {{ opened_spin.card.definition.description }}"
+            >
+          {% else %}
+            <div class="pack-reveal-card-fallback">
               <span class="rarity-badge">RARIDADE {{ opened_spin.card.definition.rarity }}</span>
-              <h3 id="pack-reveal-title">{{ opened_spin.card.definition.name }}</h3>
+              <h2 id="pack-reveal-title">{{ opened_spin.card.definition.name }}</h2>
               <p>{{ opened_spin.card.definition.description }}</p>
-              <span class="pack-card-binary" aria-hidden="true">01000011 · 01001111 · 01000100 01000101</span>
-            {% endif %}
-          </article>
-        </div>
+            </div>
+          {% endif %}
+        </article>
 
-        <div class="pack-opening-caption">COMPILANDO SUA RECOMPENSA<span class="pack-loading-dots">...</span></div>
-        <a class="button pack-opening-dismiss" href="{% url 'collection' %}">Adicionar à coleção</a>
+        <form class="pack-reveal-continue" action="{% url 'finish_spin' opened_spin.pk %}" method="post">
+          {% csrf_token %}
+          <button class="button" type="submit">Minha Coleção</button>
+        </form>
       </div>
+
+      <form class="visually-hidden" id="pack-reveal-abandon" action="{% url 'abandon_spin' opened_spin.pk %}" method="post">
+        {% csrf_token %}
+        <button type="submit" tabindex="-1">Abandonar abertura</button>
+      </form>
+
+      <script>
+        (() => {
+          const sparkField = document.getElementById("pack-reveal-sparks");
+          const shardsField = document.getElementById("pack-reveal-shards");
+          const abandonForm = document.getElementById("pack-reveal-abandon");
+          const continueForm = document.querySelector(".pack-reveal-continue");
+          let isFinishing = false;
+
+          for (let index = 0; index < 72; index += 1) {
+            const spark = document.createElement("i");
+            spark.style.setProperty("--x", `${Math.random() * 100}%`);
+            spark.style.setProperty("--y", `${Math.random() * 100}%`);
+            spark.style.setProperty("--size", `${2 + Math.random() * 7}px`);
+            spark.style.setProperty("--hue", `${175 + Math.random() * 165}`);
+            spark.style.setProperty("--dx", `${(Math.random() - .5) * 420}px`);
+            spark.style.setProperty("--dy", `${-100 - Math.random() * 650}px`);
+            spark.style.setProperty("--delay", `${Math.random() * 1.8}s`);
+            sparkField.append(spark);
+          }
+
+          for (let index = 0; index < 48; index += 1) {
+            const shard = document.createElement("i");
+            shard.style.setProperty("--dx", `${(Math.random() - .5) * 900}px`);
+            shard.style.setProperty("--dy", `${(Math.random() - .5) * 900}px`);
+            shard.style.setProperty("--rotation", `${(Math.random() - .5) * 180}deg`);
+            shard.style.setProperty("--delay", `${1.55 + Math.random() * .15}s`);
+            shardsField.append(shard);
+          }
+
+          continueForm.addEventListener("submit", () => {
+            isFinishing = true;
+          });
+
+          window.addEventListener("pagehide", () => {
+            if (!isFinishing && navigator.sendBeacon) {
+              navigator.sendBeacon(abandonForm.action, new FormData(abandonForm));
+            }
+          });
+
+          window.addEventListener("pageshow", (event) => {
+            if (event.persisted) {
+              window.location.replace("{% url 'collection' %}");
+            }
+          });
+        })();
+      </script>
     </section>
   {% endif %}
 

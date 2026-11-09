@@ -5,7 +5,8 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.http import JsonResponse
+from django.db.models import Q
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
@@ -32,8 +33,12 @@ from .models import (
 from .services import (
     WorkflowError,
     approve_submission,
+    claim_spin as claim_spin_service,
     draw_card,
+    forfeit_spin as forfeit_spin_service,
+    forfeit_unresolved_spins,
     send_card_gift,
+    start_spin_reveal,
 )
 
 def has_role(user, role):
@@ -268,6 +273,29 @@ def spin(request):
     return redirect(f"{reverse('collection')}?opened={result.pk}")
 
 
+@student_required
+@require_POST
+@never_cache
+def finish_spin(request, spin_id):
+    if not claim_spin_service(student=request.user, spin_id=spin_id):
+        messages.error(request, "Esta abertura não está mais disponível.")
+    else:
+        messages.success(request, "Carta adicionada à sua coleção.")
+    return redirect("collection")
+
+
+@student_required
+@require_POST
+@never_cache
+def abandon_spin(request, spin_id):
+    if forfeit_spin_service(student=request.user, spin_id=spin_id):
+        messages.error(
+            request,
+            "A abertura foi interrompida. O ponto gasto e a carta foram perdidos.",
+        )
+    return HttpResponse(status=204)
+
+
 @teacher_required
 def create_card(request):
     form = CardDefinitionForm(request.POST or None)
@@ -286,6 +314,7 @@ def create_card(request):
 
 
 @student_required
+@never_cache
 def collection(request, gift_form=None, gift_modal_open=False):
     opened_spin = None
     try:
@@ -293,10 +322,21 @@ def collection(request, gift_form=None, gift_modal_open=False):
     except ValueError:
         opened_spin_id = None
     if opened_spin_id:
-        opened_spin = (
-            Spin.objects.filter(pk=opened_spin_id, student=request.user)
-            .select_related("card__definition")
-            .first()
+        opened_spin, forfeited = start_spin_reveal(
+            student=request.user,
+            spin_id=opened_spin_id,
+        )
+        if opened_spin is None:
+            if forfeited:
+                messages.error(
+                    request,
+                    "A abertura foi repetida ou interrompida. O ponto gasto e a carta foram perdidos.",
+                )
+            return redirect("collection")
+    elif forfeit_unresolved_spins(student=request.user):
+        messages.error(
+            request,
+            "A abertura foi interrompida. O ponto gasto e a carta foram perdidos.",
         )
 
     return render(
@@ -307,9 +347,9 @@ def collection(request, gift_form=None, gift_modal_open=False):
             "gift_modal_open": gift_modal_open,
             "opened_spin": opened_spin,
             "points": request.user.profile.points,
-            "inventory": CardInstance.objects.filter(owner=request.user).select_related(
-                "definition"
-            ),
+            "inventory": CardInstance.objects.filter(owner=request.user)
+            .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
+            .select_related("definition"),
         },
     )
 
