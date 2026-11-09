@@ -15,10 +15,6 @@
   {% if is_teacher %}
     <div class="actions page-actions">
       <a class="button" href="{% url 'create_activity' classroom.pk %}">+ Criar atividade</a>
-      <form action="{% url 'release_spin' classroom.pk %}" method="post">
-        {% csrf_token %}
-        <button class="button button-gold" type="submit">Liberar giro</button>
-      </form>
     </div>
   {% endif %}
   <div class="section-heading"><h2>Atividades</h2></div>

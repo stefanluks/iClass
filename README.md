@@ -1,7 +1,7 @@
 # iClass — atividades gamificadas
 
 Base em Django para turmas, atividades, revisão de respostas, pontuação e
-coleção/troca de cartas sobre programação. O desenvolvimento usa SQLite.
+coleção de cartas sobre programação. O desenvolvimento usa SQLite.
 
 ## Preparação (Windows / PowerShell)
 
@@ -29,11 +29,13 @@ Configure o interpretador do VS Code para `.venv\Scripts\python.exe`. O banco
   uma resposta. A correção é feita pelo professor responsável pela turma.
 - Pontos e resultados são calculados no servidor. Uma resposta aprovada só
   credita pontos uma vez; valores enviados pelo navegador são ignorados.
-- Cada aluno pode girar uma vez por liberação e turma. A carta é sorteada no
+- Alunos abrem pacotes na Coleção por 1 ponto cada. A carta é sorteada no
   servidor e a cor não pode ser escolhida pelo aluno: A/B/C recebem cores
-  aleatórias, S é prateada e S+ é dourada.
-- Ofertas de troca ficam pendentes até o destinatário aceitar. A propriedade
-  das duas cartas só muda após a validação da oferta no servidor.
+  aleatórias, S é prateada e S+ é dourada. Professores adicionam cartas ao
+  catálogo, que fica disponível para todos os pacotes.
+- Alunos podem presentear colegas de uma turma em comum. A busca de destinatários
+  só exibe colegas dessas turmas; o servidor valida a propriedade e registra a
+  transferência da carta.
 
 ## Segurança e produção
 
@@ -59,5 +61,5 @@ python manage.py test
 ```
 
 A suíte cobre permissões de aluno/professor, adulteração e duplicação de
-pontuação, sorteios e cores definidos no servidor, limite de um giro por
-liberação, acesso a cartas de colegas e aceitação segura de trocas.
+pontuação, sorteios e cores definidos no servidor, abertura de pacotes com
+pontos, acesso à coleção e envio seguro de presentes.

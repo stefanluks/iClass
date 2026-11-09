@@ -19,7 +19,7 @@
           <a href="{% url 'create_classroom' %}">Criar turma</a>
           <a href="{% url 'create_card' %}">Criar carta</a>
         {% elif user.profile.role == "student" %}
-          <a href="{% url 'trade_room' %}#colecao">Coleção</a>
+          <a href="{% url 'collection' %}#colecao">Coleção</a>
         {% endif %}
         <form class="nav-form" action="{% url 'logout' %}" method="post">
           {% csrf_token %}

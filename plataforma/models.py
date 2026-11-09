@@ -160,8 +160,37 @@ class CardInstance(models.Model):
         return f"{self.definition.name} [{self.definition.rarity}] — {self.owner.username}"
 
 
+class CardGift(models.Model):
+    card = models.ForeignKey(CardInstance, on_delete=models.PROTECT, related_name="gifts")
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="card_gifts_sent"
+    )
+    recipient = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="card_gifts_received"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        constraints = [
+            models.CheckConstraint(
+                condition=~Q(sender=models.F("recipient")),
+                name="card_gift_sender_recipient_differ",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.sender.username} → {self.recipient.username}: {self.card}"
+
+
 class Spin(models.Model):
-    release = models.ForeignKey(SpinRelease, on_delete=models.CASCADE, related_name="spins")
+    release = models.ForeignKey(
+        SpinRelease,
+        on_delete=models.CASCADE,
+        related_name="spins",
+        null=True,
+        blank=True,
+    )
     student = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="spins"
     )

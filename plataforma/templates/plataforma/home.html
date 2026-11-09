@@ -59,34 +59,6 @@
       <div class="stat"><strong>{{ user.profile.points }}</strong><span>pontos</span></div>
     </section>
 
-    {% if last_spin %}
-      <section class="panel spin-result">
-        <div class="eyebrow">SUA ÚLTIMA CARTA · {{ last_spin.release.classroom.name }}</div>
-        <h2>{{ last_spin.card.definition.name }}</h2>
-        <p>{{ last_spin.card.definition.description }}</p>
-        <span class="rarity-badge" style="--card-color: {{ last_spin.card.color }}">RARIDADE {{ last_spin.card.definition.rarity }}</span>
-      </section>
-    {% endif %}
-
-    {% if open_releases %}
-      <section>
-        <div class="section-heading"><h2>Giro liberado</h2></div>
-        <div class="grid">
-          {% for release in open_releases %}
-            <article class="panel release-card">
-              <div class="eyebrow">{{ release.classroom.name }}</div>
-              <h3>{{ release.title }}</h3>
-              <p>Uma carta nova espera por você.</p>
-              <form action="{% url 'spin' release.pk %}" method="post">
-                {% csrf_token %}
-                <button class="button button-gold" type="submit">Girar minha carta</button>
-              </form>
-            </article>
-          {% endfor %}
-        </div>
-      </section>
-    {% endif %}
-
     <section>
       <div class="section-heading">
         <h2>Minhas turmas</h2>

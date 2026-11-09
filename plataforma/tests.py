@@ -1,5 +1,4 @@
 from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.test import Client, TestCase
 from django.urls import reverse
@@ -7,16 +6,15 @@ from django.urls import reverse
 from .models import (
     Activity,
     CardDefinition,
+    CardGift,
     CardInstance,
     Classroom,
     Enrollment,
     Profile,
     Spin,
-    SpinRelease,
     StudentSubmission,
     TradingOffer,
 )
-from .services import resolve_trade
 
 User = get_user_model()
 
@@ -64,19 +62,23 @@ class PlatformSecurityTests(TestCase):
         response = client.post(reverse("signup"), {})
         self.assertEqual(response.status_code, 403)
 
-    def test_student_cannot_create_classroom_or_release_rewards(self):
+    def test_student_cannot_create_classroom_or_cards(self):
         self.client.force_login(self.student)
         classroom_count = Classroom.objects.count()
 
         classroom_response = self.client.post(
             reverse("create_classroom"), {"name": "Fraude", "description": ""}
         )
-        spin_response = self.client.post(reverse("release_spin", args=(self.classroom.pk,)))
+        card_count = CardDefinition.objects.count()
+        card_response = self.client.post(
+            reverse("create_card"),
+            {"name": "Carta forjada", "description": "Não autorizada.", "rarity": "S+"},
+        )
 
         self.assertEqual(classroom_response.status_code, 403)
-        self.assertEqual(spin_response.status_code, 403)
+        self.assertEqual(card_response.status_code, 403)
         self.assertEqual(Classroom.objects.count(), classroom_count)
-        self.assertFalse(SpinRelease.objects.exists())
+        self.assertEqual(CardDefinition.objects.count(), card_count)
 
     def test_student_can_join_a_class_with_its_code(self):
         joining_student = self.make_user("joiningstudent")
@@ -265,7 +267,7 @@ class PlatformSecurityTests(TestCase):
         self.assertEqual(submission.points_awarded, 0)
         self.assertEqual(self.student.profile.points, 0)
 
-    def test_spin_ignores_client_card_and_color_and_cannot_repeat(self):
+    def test_opening_packages_ignores_client_card_and_color_and_spends_points(self):
         definition = CardDefinition.objects.create(
             created_by=self.teacher,
             name="Carta comum",
@@ -278,9 +280,10 @@ class PlatformSecurityTests(TestCase):
             description="Não pertence ao catálogo desta turma.",
             rarity=CardDefinition.Rarity.S_PLUS,
         )
-        release = SpinRelease.objects.create(classroom=self.classroom)
+        self.student.profile.points = 2
+        self.student.profile.save(update_fields=("points",))
         self.client.force_login(self.student)
-        url = reverse("spin", args=(release.pk,))
+        url = reverse("spin")
         payload = {"definition_id": forged_definition.pk, "color": "#000000", "rarity": "S+"}
 
         first_response = self.client.post(url, payload)
@@ -288,10 +291,20 @@ class PlatformSecurityTests(TestCase):
 
         self.assertEqual(first_response.status_code, 302)
         self.assertEqual(second_response.status_code, 302)
-        spin = Spin.objects.get(release=release, student=self.student)
-        self.assertEqual(spin.card.definition, definition)
-        self.assertIn(spin.card.color, ("#4f9d69", "#3787c5", "#9b59b6", "#d27a36", "#e05d73"))
-        self.assertEqual(CardInstance.objects.filter(owner=self.student).count(), 1)
+        spins = Spin.objects.filter(student=self.student).select_related("card__definition")
+        self.assertEqual(spins.count(), 2)
+        self.assertTrue(all(spin.release is None for spin in spins))
+        self.assertTrue(all(spin.card.definition == definition for spin in spins))
+        self.assertTrue(
+            all(
+                spin.card.color
+                in ("#4f9d69", "#3787c5", "#9b59b6", "#d27a36", "#e05d73")
+                for spin in spins
+            )
+        )
+        self.student.profile.refresh_from_db()
+        self.assertEqual(self.student.profile.points, 0)
+        self.assertEqual(CardInstance.objects.filter(owner=self.student).count(), 2)
 
     def test_spin_enforces_silver_and_gold_colors(self):
         for rarity, expected_color in (
@@ -306,52 +319,75 @@ class PlatformSecurityTests(TestCase):
                     description="Cor definida pelo servidor.",
                     rarity=rarity,
                 )
-                release = SpinRelease.objects.create(classroom=self.classroom)
+                self.student.profile.points = 1
+                self.student.profile.save(update_fields=("points",))
                 self.client.force_login(self.student)
-                self.client.post(
-                    reverse("spin", args=(release.pk,)), {"color": "#000000"}
-                )
+                self.client.post(reverse("spin"), {"color": "#000000"})
                 card = CardInstance.objects.get(owner=self.student)
                 self.assertEqual(card.definition, definition)
                 self.assertEqual(card.color, expected_color)
                 Spin.objects.filter(card=card).delete()
                 card.delete()
-                release.delete()
 
-    def test_spin_requires_class_enrollment(self):
+    def test_student_can_open_a_package_without_class_enrollment(self):
         outsider = self.make_user("outsider")
-        release = SpinRelease.objects.create(classroom=self.classroom)
+        outsider.profile.points = 1
+        outsider.profile.save(update_fields=("points",))
+        CardDefinition.objects.create(
+            created_by=self.teacher,
+            name="Carta do catálogo",
+            description="Disponível no pacote global.",
+            rarity=CardDefinition.Rarity.A,
+        )
         self.client.force_login(outsider)
 
-        response = self.client.post(reverse("spin", args=(release.pk,)))
+        response = self.client.post(reverse("spin"))
 
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 302)
+        spin = Spin.objects.get(student=outsider)
+        self.assertIsNone(spin.release)
+        outsider.profile.refresh_from_db()
+        self.assertEqual(outsider.profile.points, 0)
+
+    def test_student_without_points_cannot_open_a_package(self):
+        CardDefinition.objects.create(
+            created_by=self.teacher,
+            name="Carta do catálogo",
+            description="Disponível no pacote global.",
+            rarity=CardDefinition.Rarity.A,
+        )
+        self.client.force_login(self.student)
+
+        response = self.client.post(reverse("spin"))
+
+        self.assertRedirects(response, reverse("collection"))
         self.assertFalse(Spin.objects.exists())
+        self.assertEqual(CardInstance.objects.filter(owner=self.student).count(), 0)
 
-    def test_trade_rejects_cards_not_owned_by_selected_people(self):
+    def test_student_can_gift_a_card_to_a_classmate(self):
         classmate = self.make_user("classmate")
         Enrollment.objects.create(classroom=self.classroom, student=classmate)
         definition = CardDefinition.objects.create(
             created_by=self.teacher, name="Carta", description="Teste", rarity="A"
         )
-        mine = CardInstance.objects.create(definition=definition, owner=self.student, color="#3787c5")
-        theirs = CardInstance.objects.create(definition=definition, owner=classmate, color="#c0c6d0")
+        card = CardInstance.objects.create(
+            definition=definition, owner=self.student, color="#3787c5"
+        )
         self.client.force_login(self.student)
 
         response = self.client.post(
-            reverse("create_trade"),
-            {
-                "offered_card": mine.pk,
-                "recipient": classmate.pk,
-                "requested_card": mine.pk,
-            },
+            reverse("send_gift"),
+            {"card": card.pk, "recipient_username": classmate.username},
         )
 
-        self.assertEqual(response.status_code, 302)
-        self.assertFalse(TradingOffer.objects.exists())
-        self.assertEqual(theirs.owner, classmate)
+        self.assertRedirects(response, reverse("collection"))
+        card.refresh_from_db()
+        self.assertEqual(card.owner, classmate)
+        self.assertTrue(
+            CardGift.objects.filter(card=card, sender=self.student, recipient=classmate).exists()
+        )
 
-    def test_trade_cannot_offer_another_students_card(self):
+    def test_gift_form_rejects_a_card_owned_by_another_student(self):
         classmate = self.make_user("classmate")
         Enrollment.objects.create(classroom=self.classroom, student=classmate)
         definition = CardDefinition.objects.create(
@@ -360,78 +396,69 @@ class PlatformSecurityTests(TestCase):
         another_card = CardInstance.objects.create(
             definition=definition, owner=classmate, color="#c0c6d0"
         )
-        requested = CardInstance.objects.create(
-            definition=definition, owner=classmate, color="#3787c5"
-        )
         self.client.force_login(self.student)
 
-        self.client.post(
-            reverse("create_trade"),
-            {
-                "offered_card": another_card.pk,
-                "recipient": classmate.pk,
-                "requested_card": requested.pk,
-            },
+        response = self.client.post(
+            reverse("send_gift"),
+            {"card": another_card.pk, "recipient_username": classmate.username},
         )
 
-        self.assertFalse(TradingOffer.objects.exists())
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["gift_modal_open"])
+        self.assertFalse(CardGift.objects.exists())
         self.assertEqual(another_card.owner, classmate)
 
-    def test_trade_room_does_not_expose_cards_of_unrelated_students(self):
-        classmate = self.make_user("classmate")
+    def test_student_cannot_gift_a_card_to_an_unrelated_account(self):
         outsider = self.make_user("outsider")
-        Enrollment.objects.create(classroom=self.classroom, student=classmate)
         other_classroom = Classroom.objects.create(teacher=self.teacher, name="Outra turma")
         Enrollment.objects.create(classroom=other_classroom, student=outsider)
         definition = CardDefinition.objects.create(
             created_by=self.teacher, name="Carta", description="Teste", rarity="A"
         )
-        CardInstance.objects.create(definition=definition, owner=classmate, color="#c0c6d0")
-        CardInstance.objects.create(
-            definition=definition, owner=outsider, color="#9b59b6"
+        card = CardInstance.objects.create(
+            definition=definition, owner=self.student, color="#3787c5"
         )
         self.client.force_login(self.student)
 
-        response = self.client.get(reverse("trade_room"))
+        response = self.client.post(
+            reverse("send_gift"),
+            {"card": card.pk, "recipient_username": outsider.username},
+        )
 
-        self.assertContains(response, "classmate")
-        self.assertNotContains(response, "outsider")
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(CardGift.objects.exists())
+        card.refresh_from_db()
+        self.assertEqual(card.owner, self.student)
 
-    def test_only_recipient_can_accept_trade_and_both_cards_move(self):
+    def test_collection_only_shows_cards_owned_by_the_student(self):
         classmate = self.make_user("classmate")
-        Enrollment.objects.create(classroom=self.classroom, student=classmate)
         definition = CardDefinition.objects.create(
             created_by=self.teacher, name="Carta", description="Teste", rarity="A"
         )
-        mine = CardInstance.objects.create(definition=definition, owner=self.student, color="#3787c5")
-        theirs = CardInstance.objects.create(definition=definition, owner=classmate, color="#c0c6d0")
-        offer = TradingOffer.objects.create(
-            sender=self.student,
-            recipient=classmate,
-            offered_card=mine,
-            requested_card=theirs,
+        CardInstance.objects.create(definition=definition, owner=classmate, color="#c0c6d0")
+        own_card = CardInstance.objects.create(
+            definition=definition, owner=self.student, color="#9b59b6"
+        )
+        self.client.force_login(self.student)
+
+        response = self.client.get(reverse("collection"))
+
+        self.assertContains(response, own_card.definition.name)
+        self.assertNotContains(response, classmate.username)
+
+    def test_gift_recipient_search_only_returns_classmates(self):
+        classmate = self.make_user("classmate")
+        outsider = self.make_user("classmate_outside")
+        Enrollment.objects.create(classroom=self.classroom, student=classmate)
+        other_classroom = Classroom.objects.create(teacher=self.teacher, name="Outra turma")
+        Enrollment.objects.create(classroom=other_classroom, student=outsider)
+        self.client.force_login(self.student)
+
+        response = self.client.get(
+            reverse("search_gift_recipients"), {"q": "class"}
         )
 
-        with self.assertRaises(PermissionDenied):
-            resolve_trade(offer_id=offer.pk, user=self.make_user("outsider"), action="accept")
-
-        offer.refresh_from_db()
-        self.assertEqual(offer.status, TradingOffer.Status.PENDING)
-        self.assertEqual(mine.owner, self.student)
-        self.assertEqual(theirs.owner, classmate)
-
-        self.client.force_login(classmate)
-        response = self.client.post(
-            reverse("respond_to_trade", args=(offer.pk, "accept"))
-        )
-
-        self.assertEqual(response.status_code, 302)
-        offer.refresh_from_db()
-        mine.refresh_from_db()
-        theirs.refresh_from_db()
-        self.assertEqual(offer.status, TradingOffer.Status.ACCEPTED)
-        self.assertEqual(mine.owner, classmate)
-        self.assertEqual(theirs.owner, self.student)
+        self.assertEqual(response.json(), {"results": [classmate.username]})
 
     def test_database_prevents_a_card_from_having_two_pending_offers(self):
         classmate = self.make_user("classmate")

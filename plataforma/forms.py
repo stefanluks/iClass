@@ -8,7 +8,6 @@ from .models import (
     CardDefinition,
     CardInstance,
     Classroom,
-    Enrollment,
     StudentSubmission,
     TradingOffer,
 )
@@ -92,48 +91,34 @@ class CardDefinitionForm(forms.ModelForm):
         widgets = {"description": forms.Textarea(attrs={"rows": 3})}
 
 
-class TradingOfferForm(forms.ModelForm):
-    class Meta:
-        model = TradingOffer
-        fields = ("offered_card", "recipient", "requested_card")
-        labels = {
-            "offered_card": "Sua carta",
-            "recipient": "Colega",
-            "requested_card": "Carta desejada",
-        }
+class CardGiftForm(forms.Form):
+    card = forms.ModelChoiceField(
+        queryset=CardInstance.objects.none(),
+        label="Carta para presentear",
+        empty_label="Selecione uma carta",
+    )
+    recipient_username = forms.CharField(
+        label="Nome de usuário do colega",
+        max_length=150,
+        widget=forms.TextInput(
+            attrs={
+                "list": "gift-recipient-suggestions",
+                "autocomplete": "off",
+                "placeholder": "Digite pelo menos 2 caracteres",
+            }
+        ),
+    )
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
-        class_ids = Enrollment.objects.filter(student=user).values_list("classroom_id", flat=True)
-        eligible_ids = (
-            Enrollment.objects.filter(classroom_id__in=class_ids, classroom__is_active=True)
-            .exclude(student=user)
-            .values_list("student_id", flat=True)
-            .distinct()
+        self.fields["card"].queryset = (
+            CardInstance.objects.filter(owner=user)
+            .exclude(
+                Q(offers_made__status=TradingOffer.Status.PENDING)
+                | Q(offers_requested__status=TradingOffer.Status.PENDING)
+            )
+            .select_related("definition")
         )
-        available = CardInstance.objects.exclude(
-            Q(offers_made__status=TradingOffer.Status.PENDING)
-            | Q(offers_requested__status=TradingOffer.Status.PENDING)
-        )
-        self.fields["offered_card"].queryset = available.filter(owner=user).select_related(
-            "definition"
-        )
-        self.fields["recipient"].queryset = User.objects.filter(
-            pk__in=eligible_ids, is_active=True
-        ).order_by("username")
-        self.fields["requested_card"].queryset = available.filter(
-            owner_id__in=eligible_ids
-        ).select_related("definition", "owner")
-        self.user = user
 
-    def clean(self):
-        cleaned_data = super().clean()
-        recipient = cleaned_data.get("recipient")
-        requested_card = cleaned_data.get("requested_card")
-        if recipient and requested_card and requested_card.owner_id != recipient.pk:
-            self.add_error("requested_card", "A carta desejada não pertence ao colega selecionado.")
-
-        offered_card = cleaned_data.get("offered_card")
-        if offered_card and requested_card and offered_card.pk == requested_card.pk:
-            self.add_error("requested_card", "Escolha uma carta diferente da sua.")
-        return cleaned_data
+    def clean_recipient_username(self):
+        return self.cleaned_data["recipient_username"].strip()

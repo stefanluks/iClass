@@ -1,0 +1,173 @@
+{% extends "plataforma/base.html" %}
+{% block title %}Coleção{% endblock %}
+{% block content %}
+  <section class="welcome">
+    <div>
+      <div class="eyebrow">SUAS CARTAS</div>
+      <h1>Coleção</h1>
+      <p>Abra pacotes com seus pontos, veja suas cartas e compartilhe uma com seus colegas.</p>
+    </div>
+    {% if inventory %}
+      <button class="button" type="button" id="open-gift-modal">Dar carta de presente</button>
+    {% endif %}
+  </section>
+
+  <section class="pack-panel panel" aria-labelledby="pack-title">
+    <div>
+      <div class="eyebrow">PACOTES DE CARTAS</div>
+      <h2 id="pack-title">Pronto para descobrir sua próxima carta?</h2>
+      <p>Você tem <strong>{{ points }}</strong> ponto{{ points|pluralize }}. Cada pacote custa 1 ponto.</p>
+    </div>
+    <form action="{% url 'spin' %}" method="post">
+      {% csrf_token %}
+      <button class="button button-gold" type="submit" {% if points < 1 %}disabled{% endif %}>
+        Abrir pacote
+      </button>
+    </form>
+  </section>
+
+  {% if opened_spin %}
+    <section class="pack-opening-screen" role="dialog" aria-modal="true" aria-labelledby="pack-reveal-title">
+      <div class="pack-opening-grid" aria-hidden="true"></div>
+      <div class="pack-opening-particles" aria-hidden="true">
+        <span>&lt;/&gt;</span><span>01</span><span>&amp;&amp;</span><span>if</span>
+        <span>{ }</span><span>0101</span><span>!=</span><span>λ</span>
+        <span>++</span><span>0xF</span><span>;</span><span>=> </span>
+      </div>
+
+      <div class="pack-opening-content" aria-live="polite">
+        <div class="pack-opening-heading">
+          <div class="pack-opening-kicker">DROP INICIADO · RNG CONCLUÍDO</div>
+          <h2>Um novo item apareceu!</h2>
+        </div>
+
+        <div class="pack-chest-scene" aria-hidden="true">
+          <div class="pack-chest-aura"></div>
+          <div class="pack-chest">
+            <div class="pack-chest-back"></div>
+            <div class="pack-chest-lid"></div>
+            <div class="pack-chest-base"></div>
+            <div class="pack-chest-lock"></div>
+          </div>
+          <article class="collectible pack-loot-card" style="--card-color: {{ opened_spin.card.color }}">
+            <div class="pack-card-symbol" aria-hidden="true">&lt;/&gt;</div>
+            <span class="rarity-badge">RARIDADE {{ opened_spin.card.definition.rarity }}</span>
+            <h3 id="pack-reveal-title">{{ opened_spin.card.definition.name }}</h3>
+            <p>{{ opened_spin.card.definition.description }}</p>
+            <span class="pack-card-binary" aria-hidden="true">01000011 · 01001111 · 01000100 01000101</span>
+          </article>
+        </div>
+
+        <div class="pack-opening-caption">COMPILANDO SUA RECOMPENSA<span class="pack-loading-dots">...</span></div>
+        <a class="button pack-opening-dismiss" href="{% url 'collection' %}">Adicionar à coleção</a>
+      </div>
+    </section>
+  {% endif %}
+
+  <section id="colecao">
+    <div class="card-grid">
+      {% for card in inventory %}
+        <article class="collectible" style="--card-color: {{ card.color }}">
+          <span class="rarity-badge">RARIDADE {{ card.definition.rarity }}</span>
+          <h3>{{ card.definition.name }}</h3>
+          <p>{{ card.definition.description }}</p>
+        </article>
+      {% empty %}
+        <div class="panel empty-state"><p>Suas cartas aparecerão aqui depois que você abrir um pacote.</p></div>
+      {% endfor %}
+    </div>
+  </section>
+
+  {% if inventory or gift_modal_open %}
+    <dialog class="gift-modal" id="gift-modal" aria-labelledby="gift-modal-title">
+      <div class="gift-modal-header">
+        <div>
+          <div class="eyebrow">COMPARTILHE UMA CONQUISTA</div>
+          <h2 id="gift-modal-title">Dar carta de presente</h2>
+        </div>
+        <button class="gift-modal-close" type="button" id="close-gift-modal" aria-label="Fechar">×</button>
+      </div>
+      <p>Escolha uma carta e um colega da sua turma. A carta será transferida assim que você enviar o presente.</p>
+      <form action="{% url 'send_gift' %}" method="post">
+        {% csrf_token %}
+        {% for error in gift_form.non_field_errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+        <div class="field">
+          <label for="{{ gift_form.card.id_for_label }}">{{ gift_form.card.label }}</label>
+          {{ gift_form.card }}
+          {% for error in gift_form.card.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+        </div>
+        <div class="field">
+          <label for="{{ gift_form.recipient_username.id_for_label }}">{{ gift_form.recipient_username.label }}</label>
+          {{ gift_form.recipient_username }}
+          <datalist id="gift-recipient-suggestions"></datalist>
+          {% for error in gift_form.recipient_username.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+          <div class="help-text" id="gift-search-status" role="status">Digite pelo menos 2 caracteres para buscar colegas das suas turmas.</div>
+        </div>
+        <div class="gift-modal-actions">
+          <button class="button button-quiet" type="button" id="cancel-gift-modal">Cancelar</button>
+          <button class="button" type="submit">Enviar presente</button>
+        </div>
+      </form>
+    </dialog>
+    <script>
+      (() => {
+        const modal = document.getElementById("gift-modal");
+        const openButton = document.getElementById("open-gift-modal");
+        const closeButtons = [
+          document.getElementById("close-gift-modal"),
+          document.getElementById("cancel-gift-modal"),
+        ];
+        const recipientInput = document.getElementById("id_recipient_username");
+        const suggestions = document.getElementById("gift-recipient-suggestions");
+        const status = document.getElementById("gift-search-status");
+        let debounceTimer;
+        let currentRequest;
+
+        openButton.addEventListener("click", () => modal.showModal());
+        closeButtons.forEach((button) => button.addEventListener("click", () => modal.close()));
+        modal.addEventListener("click", (event) => {
+          if (event.target === modal) modal.close();
+        });
+
+        recipientInput.addEventListener("input", () => {
+          window.clearTimeout(debounceTimer);
+          if (currentRequest) currentRequest.abort();
+          suggestions.replaceChildren();
+
+          const query = recipientInput.value.trim();
+          if (query.length < 2) {
+            status.textContent = "Digite pelo menos 2 caracteres para buscar colegas das suas turmas.";
+            return;
+          }
+
+          debounceTimer = window.setTimeout(async () => {
+            currentRequest = new AbortController();
+            status.textContent = "Buscando colegas...";
+            try {
+              const response = await fetch(
+                `{% url 'search_gift_recipients' %}?q=${encodeURIComponent(query)}`,
+                { signal: currentRequest.signal, headers: { "X-Requested-With": "XMLHttpRequest" } },
+              );
+              if (!response.ok) throw new Error("Falha na busca de colegas.");
+              const data = await response.json();
+              data.results.forEach((username) => {
+                const option = document.createElement("option");
+                option.value = username;
+                suggestions.append(option);
+              });
+              status.textContent = data.results.length
+                ? "Selecione um colega da lista."
+                : "Nenhum colega encontrado nas suas turmas.";
+            } catch (error) {
+              if (error.name !== "AbortError") {
+                status.textContent = "Não foi possível buscar colegas. Tente novamente.";
+              }
+            }
+          }, 250);
+        });
+
+        {% if gift_modal_open %}modal.showModal();{% endif %}
+      })();
+    </script>
+  {% endif %}
+{% endblock %}

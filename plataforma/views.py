@@ -5,18 +5,20 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.http import Http404
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
-from django.views.decorators.http import require_POST
+from django.urls import reverse
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET, require_POST
 
 from .forms import (
     ActivityForm,
     CardDefinitionForm,
+    CardGiftForm,
     ClassroomForm,
     GradeForm,
     StudentRegistrationForm,
     SubmissionForm,
-    TradingOfferForm,
 )
 from .models import (
     Activity,
@@ -25,16 +27,13 @@ from .models import (
     Enrollment,
     Profile,
     Spin,
-    SpinRelease,
     StudentSubmission,
-    TradingOffer,
 )
 from .services import (
     WorkflowError,
     approve_submission,
     draw_card,
-    offer_trade,
-    resolve_trade,
+    send_card_gift,
 )
 
 def has_role(user, role):
@@ -69,23 +68,9 @@ def home(request):
     ):
         context["classrooms"] = Classroom.objects.filter(teacher=request.user)
     elif request.user.is_authenticated and has_role(request.user, Profile.Role.STUDENT):
-        classroom_ids = Enrollment.objects.filter(student=request.user).values_list(
-            "classroom_id", flat=True
-        )
         context["enrollments"] = Enrollment.objects.filter(student=request.user).select_related(
             "classroom"
         )
-        context["open_releases"] = (
-            SpinRelease.objects.filter(classroom_id__in=classroom_ids, is_open=True)
-            .exclude(spins__student=request.user)
-            .select_related("classroom")
-        )
-        context["last_spin"] = (
-            Spin.objects.filter(student=request.user)
-            .select_related("card__definition", "release__classroom")
-            .first()
-        )
-        context["card_count"] = CardInstance.objects.filter(owner=request.user).count()
     return render(request, "plataforma/home.html", context)
 
 
@@ -272,32 +257,15 @@ def grade_submission(request, submission_id):
     return redirect("activity_detail", activity_id=submission.activity_id)
 
 
-@teacher_required
-@require_POST
-def release_spin(request, classroom_id):
-    classroom = get_object_or_404(Classroom, pk=classroom_id, teacher=request.user, is_active=True)
-    title = request.POST.get("title", "").strip()[:100] or "Giro de cartas"
-    with transaction.atomic():
-        SpinRelease.objects.filter(classroom=classroom, is_open=True).update(is_open=False)
-        SpinRelease.objects.create(classroom=classroom, title=title)
-    messages.success(request, f"Giro liberado para {classroom.name}.")
-    return redirect("home")
-
-
 @student_required
 @require_POST
-def spin(request, release_id):
-    get_object_or_404(SpinRelease, pk=release_id)
+def spin(request):
     try:
-        result = draw_card(student=request.user, release_id=release_id)
+        result = draw_card(student=request.user)
     except WorkflowError as error:
         messages.error(request, str(error))
-    else:
-        messages.success(
-            request,
-            f"Você tirou {result.card.definition.name} — raridade {result.card.definition.rarity}!",
-        )
-    return redirect("home")
+        return redirect("collection")
+    return redirect(f"{reverse('collection')}?opened={result.pk}")
 
 
 @teacher_required
@@ -307,7 +275,7 @@ def create_card(request):
         card = form.save(commit=False)
         card.created_by = request.user
         card.save()
-        messages.success(request, "Carta adicionada ao catálogo das suas turmas.")
+        messages.success(request, "Carta adicionada ao catálogo de pacotes.")
         return redirect("home")
     return render(request, "plataforma/form_page.html", {
         "title": "Criar carta de recompensa",
@@ -318,57 +286,76 @@ def create_card(request):
 
 
 @student_required
-def trade_room(request):
+def collection(request, gift_form=None, gift_modal_open=False):
+    opened_spin = None
+    try:
+        opened_spin_id = int(request.GET.get("opened", ""))
+    except ValueError:
+        opened_spin_id = None
+    if opened_spin_id:
+        opened_spin = (
+            Spin.objects.filter(pk=opened_spin_id, student=request.user)
+            .select_related("card__definition")
+            .first()
+        )
+
     return render(
         request,
-        "plataforma/trade_room.html",
+        "plataforma/collection.html",
         {
-            "form": TradingOfferForm(user=request.user),
+            "gift_form": gift_form or CardGiftForm(user=request.user),
+            "gift_modal_open": gift_modal_open,
+            "opened_spin": opened_spin,
+            "points": request.user.profile.points,
             "inventory": CardInstance.objects.filter(owner=request.user).select_related(
                 "definition"
             ),
-            "incoming": TradingOffer.objects.filter(
-                recipient=request.user, status=TradingOffer.Status.PENDING
-            ).select_related("sender", "offered_card__definition", "requested_card__definition"),
-            "outgoing": TradingOffer.objects.filter(
-                sender=request.user, status=TradingOffer.Status.PENDING
-            ).select_related("recipient", "offered_card__definition", "requested_card__definition"),
         },
     )
 
 
 @student_required
 @require_POST
-def create_trade(request):
-    form = TradingOfferForm(request.POST, user=request.user)
+def send_gift(request):
+    form = CardGiftForm(request.POST, user=request.user)
     if form.is_valid():
         try:
-            offer_trade(
+            send_card_gift(
                 sender=request.user,
-                recipient=form.cleaned_data["recipient"],
-                offered_card=form.cleaned_data["offered_card"],
-                requested_card=form.cleaned_data["requested_card"],
+                recipient_username=form.cleaned_data["recipient_username"],
+                card_id=form.cleaned_data["card"].pk,
             )
-            messages.success(request, "Oferta enviada. A troca só acontece se o colega aceitar.")
+            messages.success(request, "Presente enviado! A carta já está na coleção do seu colega.")
+            return redirect("collection")
         except WorkflowError as error:
-            messages.error(request, str(error))
+            form.add_error(None, str(error))
         except PermissionDenied:
             raise
-    else:
-        messages.error(request, "Revise os dados da troca.")
-    return redirect("trade_room")
+    return collection(request, gift_form=form, gift_modal_open=True)
 
 
 @student_required
-@require_POST
-def respond_to_trade(request, offer_id, action):
-    if action not in ("accept", "decline", "cancel"):
-        raise Http404
-    get_object_or_404(TradingOffer, pk=offer_id)
-    try:
-        resolve_trade(offer_id=offer_id, user=request.user, action=action)
-    except WorkflowError as error:
-        messages.error(request, str(error))
-    else:
-        messages.success(request, "Troca concluída." if action == "accept" else "Oferta encerrada.")
-    return redirect("trade_room")
+@require_GET
+@never_cache
+def search_gift_recipients(request):
+    query = request.GET.get("q", "").strip()
+    if len(query) < 2:
+        return JsonResponse({"results": []})
+
+    classroom_ids = Enrollment.objects.filter(
+        student=request.user, classroom__is_active=True
+    ).values("classroom_id")
+    usernames = (
+        Profile.objects.filter(
+            role=Profile.Role.STUDENT,
+            user__is_active=True,
+            user__is_staff=False,
+            user__enrollments__classroom_id__in=classroom_ids,
+            user__username__icontains=query,
+        )
+        .exclude(user=request.user)
+        .order_by("user__username")
+        .values_list("user__username", flat=True)
+        .distinct()[:10]
+    )
+    return JsonResponse({"results": list(usernames)})

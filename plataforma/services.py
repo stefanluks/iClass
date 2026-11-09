@@ -1,24 +1,26 @@
 import secrets
 from collections import defaultdict
 
+from django.contrib.auth import get_user_model
 from django.core.exceptions import PermissionDenied
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
 from .models import (
     CardDefinition,
+    CardGift,
     CardInstance,
     Enrollment,
     Profile,
     Spin,
-    SpinRelease,
     StudentSubmission,
     TradingOffer,
 )
 
 RARITY_WEIGHTS = {"C": 60, "B": 25, "A": 12, "S": 2, "S+": 1}
 COMMON_COLORS = ("#4f9d69", "#3787c5", "#9b59b6", "#d27a36", "#e05d73")
+User = get_user_model()
 
 
 class WorkflowError(Exception):
@@ -59,14 +61,16 @@ def approve_submission(*, submission_id, teacher, action, points_awarded, feedba
         return submission
 
 
-def _draw_definition(release):
+def _draw_definition():
     definitions = list(
         CardDefinition.objects.filter(
-            Q(created_by__isnull=True) | Q(created_by_id=release.classroom.teacher_id)
+            Q(created_by__isnull=True)
+            | Q(created_by__is_staff=True)
+            | Q(created_by__profile__role=Profile.Role.TEACHER)
         )
     )
     if not definitions:
-        raise WorkflowError("Ainda não há cartas disponíveis para este giro.")
+        raise WorkflowError("Ainda não há cartas cadastradas para abrir um pacote.")
 
     by_rarity = defaultdict(list)
     for definition in definitions:
@@ -91,97 +95,66 @@ def _card_color(rarity):
 
 
 @transaction.atomic
-def draw_card(*, student, release_id):
-    release = SpinRelease.objects.select_for_update().select_related("classroom").get(
-        pk=release_id
-    )
-    if not release.is_open:
-        raise WorkflowError("Este giro já foi encerrado.")
-    if not Enrollment.objects.filter(classroom=release.classroom, student=student).exists():
-        raise PermissionDenied
-    if Spin.objects.filter(release=release, student=student).exists():
-        raise WorkflowError("Você já girou nesta liberação.")
+def draw_card(*, student):
+    definition = _draw_definition()
+    points_spent = Profile.objects.filter(
+        user=student,
+        role=Profile.Role.STUDENT,
+        points__gte=1,
+    ).update(points=F("points") - 1)
+    if not points_spent:
+        raise WorkflowError("Você precisa de pelo menos 1 ponto para abrir um pacote.")
 
-    definition = _draw_definition(release)
     card = CardInstance.objects.create(
         definition=definition,
         owner=student,
         color=_card_color(definition.rarity),
     )
-    try:
-        return Spin.objects.create(release=release, student=student, card=card)
-    except IntegrityError as error:
-        raise WorkflowError("Você já girou nesta liberação.") from error
-
-
-def offer_trade(*, sender, recipient, offered_card, requested_card):
-    if sender == recipient or offered_card.pk == requested_card.pk:
-        raise WorkflowError("A oferta de troca não é válida.")
-    try:
-        with transaction.atomic():
-            cards = {
-                card.pk: card
-                for card in CardInstance.objects.select_for_update()
-                .filter(pk__in=(offered_card.pk, requested_card.pk))
-                .order_by("pk")
-            }
-            offered = cards.get(offered_card.pk)
-            requested = cards.get(requested_card.pk)
-            if offered is None or requested is None:
-                raise WorkflowError("Uma das cartas não existe mais.")
-            if offered.owner_id != sender.pk or requested.owner_id != recipient.pk:
-                raise PermissionDenied
-
-            sender_classes = Enrollment.objects.filter(student=sender).values_list(
-                "classroom_id", flat=True
-            )
-            if not Enrollment.objects.filter(
-                classroom_id__in=sender_classes,
-                classroom__is_active=True,
-                student=recipient,
-            ).exists():
-                raise PermissionDenied
-
-            return TradingOffer.objects.create(
-                sender=sender,
-                recipient=recipient,
-                offered_card=offered,
-                requested_card=requested,
-            )
-    except IntegrityError as error:
-        raise WorkflowError("Uma das cartas já está em outra oferta.") from error
+    return Spin.objects.create(student=student, card=card)
 
 
 @transaction.atomic
-def resolve_trade(*, offer_id, user, action):
-    offer = (
-        TradingOffer.objects.select_for_update()
-        .select_related("sender", "recipient", "offered_card", "requested_card")
-        .get(pk=offer_id)
+def send_card_gift(*, sender, card_id, recipient_username):
+    card = (
+        CardInstance.objects.select_for_update()
+        .select_related("owner", "definition")
+        .filter(pk=card_id)
+        .first()
     )
-    if offer.status != TradingOffer.Status.PENDING:
-        raise WorkflowError("Esta oferta já foi encerrada.")
-
-    if action == "cancel" and offer.sender_id != user.pk:
+    if card is None:
+        raise WorkflowError("A carta selecionada não está disponível.")
+    if card.owner_id != sender.pk:
         raise PermissionDenied
-    if action in ("accept", "decline") and offer.recipient_id != user.pk:
+    if not Profile.objects.filter(user=sender, role=Profile.Role.STUDENT).exists():
         raise PermissionDenied
-    if action not in ("cancel", "accept", "decline"):
-        raise WorkflowError("Ação de troca inválida.")
 
-    if action == "accept":
-        if (
-            offer.offered_card.owner_id != offer.sender_id
-            or offer.requested_card.owner_id != offer.recipient_id
-        ):
-            raise WorkflowError("A propriedade de uma das cartas mudou; a troca foi cancelada.")
-        CardInstance.objects.filter(pk=offer.offered_card_id).update(owner=offer.recipient)
-        CardInstance.objects.filter(pk=offer.requested_card_id).update(owner=offer.sender)
-        offer.status = TradingOffer.Status.ACCEPTED
-    elif action == "decline":
-        offer.status = TradingOffer.Status.DECLINED
-    else:
-        offer.status = TradingOffer.Status.CANCELLED
+    recipient = (
+        User.objects.select_for_update()
+        .filter(
+            username=recipient_username,
+            is_active=True,
+            is_staff=False,
+            profile__role=Profile.Role.STUDENT,
+        )
+        .first()
+    )
+    if recipient is None or recipient.pk == sender.pk:
+        raise WorkflowError("Escolha um colega válido para receber o presente.")
 
-    offer.save(update_fields=("status", "updated_at"))
-    return offer
+    shared_classroom = Enrollment.objects.filter(
+        student=sender,
+        classroom__is_active=True,
+        classroom__enrollments__student=recipient,
+    ).exists()
+    if not shared_classroom:
+        raise WorkflowError("Só é possível presentear um colega da sua turma.")
+
+    pending_trade = TradingOffer.objects.filter(status=TradingOffer.Status.PENDING).filter(
+        Q(offered_card=card) | Q(requested_card=card)
+    )
+    if pending_trade.exists():
+        raise WorkflowError("Esta carta está reservada em uma oferta de troca existente.")
+
+    gift = CardGift.objects.create(card=card, sender=sender, recipient=recipient)
+    CardInstance.objects.filter(pk=card.pk, owner=sender).update(owner=recipient)
+    return gift

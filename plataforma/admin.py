@@ -5,12 +5,12 @@ from django.contrib.auth.admin import UserAdmin
 from .models import (
     Activity,
     CardDefinition,
+    CardGift,
     CardInstance,
     Classroom,
     Enrollment,
     Profile,
     Spin,
-    SpinRelease,
     StudentSubmission,
     TradingOffer,
 )
@@ -73,10 +73,11 @@ class CardInstanceAdmin(admin.ModelAdmin):
     search_fields = ("definition__name", "owner__username")
 
 
-@admin.register(SpinRelease)
-class SpinReleaseAdmin(admin.ModelAdmin):
-    list_display = ("title", "classroom", "is_open", "created_at")
-    list_filter = ("is_open",)
+@admin.register(CardGift)
+class CardGiftAdmin(admin.ModelAdmin):
+    list_display = ("card", "sender", "recipient", "created_at")
+    search_fields = ("card__definition__name", "sender__username", "recipient__username")
+    readonly_fields = ("card", "sender", "recipient", "created_at")
 
 
 @admin.register(Spin)

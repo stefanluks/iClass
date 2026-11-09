@@ -1,5 +1,6 @@
 from django.contrib.auth import views as auth_views
 from django.urls import path
+from django.views.generic import RedirectView
 
 from . import views
 
@@ -21,11 +22,6 @@ urlpatterns = [
         views.create_activity,
         name="create_activity",
     ),
-    path(
-        "turmas/<int:classroom_id>/giro/liberar/",
-        views.release_spin,
-        name="release_spin",
-    ),
     path("atividades/<int:activity_id>/", views.activity_detail, name="activity_detail"),
     path(
         "atividades/<int:activity_id>/enviar/",
@@ -37,13 +33,18 @@ urlpatterns = [
         views.grade_submission,
         name="grade_submission",
     ),
-    path("giro/<int:release_id>/", views.spin, name="spin"),
+    path("colecao/abrir-pacote/", views.spin, name="spin"),
     path("cartas/criar/", views.create_card, name="create_card"),
-    path("trocas/", views.trade_room, name="trade_room"),
-    path("trocas/criar/", views.create_trade, name="create_trade"),
+    path("colecao/", views.collection, name="collection"),
+    path("colecao/presentear/", views.send_gift, name="send_gift"),
     path(
-        "trocas/<int:offer_id>/<str:action>/",
-        views.respond_to_trade,
-        name="respond_to_trade",
+        "colecao/buscar-destinatarios/",
+        views.search_gift_recipients,
+        name="search_gift_recipients",
+    ),
+    path(
+        "trocas/",
+        RedirectView.as_view(pattern_name="collection", permanent=True),
+        name="trade_room",
     ),
 ]
