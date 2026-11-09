@@ -1,33 +1,91 @@
 {% extends "plataforma/base.html" %}
 {% block title %}{{ classroom.name }}{% endblock %}
 {% block content %}
-  <a class="back-link" href="{% url 'home' %}">← Início</a>
   <section class="welcome">
     <div>
-      <div class="eyebrow">{% if is_teacher %}SUA TURMA{% else %}{{ classroom.teacher.username }}{% endif %}</div>
-      <h1>{{ classroom.name }}</h1>
+      <div class="classroom-title-row">
+        <h1>{{ classroom.name }}</h1>
+        {% if is_teacher %}
+          <div class="join-code classroom-title-code">
+            <span>Código de entrada</span>
+            <strong>{{ classroom.join_code }}</strong>
+            <button
+              class="join-code-expand"
+              type="button"
+              id="expand-join-code"
+              aria-label="Ampliar código de entrada"
+              aria-haspopup="dialog"
+              aria-controls="join-code-dialog"
+            >⛶</button>
+          </div>
+        {% endif %}
+      </div>
       <p>{{ classroom.description }}</p>
     </div>
-    {% if is_teacher %}
-      <div class="join-code">Código de entrada <strong>{{ classroom.join_code }}</strong></div>
-    {% endif %}
   </section>
+  {% if is_teacher %}
+    <dialog class="join-code-dialog" id="join-code-dialog" aria-labelledby="join-code-dialog-title">
+      <div class="join-code-dialog-header">
+        <h2 id="join-code-dialog-title">Código de entrada</h2>
+        <form method="dialog">
+          <button class="gift-modal-close" type="submit" aria-label="Fechar">×</button>
+        </form>
+      </div>
+      <strong>{{ classroom.join_code }}</strong>
+    </dialog>
+    <script>
+      (() => {
+        const dialog = document.getElementById("join-code-dialog");
+        document.getElementById("expand-join-code").addEventListener("click", () => {
+          dialog.showModal();
+        });
+      })();
+    </script>
+  {% endif %}
   {% if is_teacher %}
     <div class="actions page-actions">
       <a class="button" href="{% url 'create_activity' classroom.pk %}">+ Criar atividade</a>
     </div>
   {% endif %}
-  <div class="section-heading"><h2>Atividades</h2></div>
-  <div class="grid">
-    {% for activity in activities %}
-      <article class="panel classroom-card">
-        <div class="eyebrow">{% if activity.is_open %}ABERTA{% else %}ENCERRADA{% endif %} · ATÉ {{ activity.max_points }} PONTOS</div>
-        <h3><a href="{% url 'activity_detail' activity.pk %}">{{ activity.title }}</a></h3>
-        <p>{{ activity.description|truncatewords:24 }}</p>
-        <a href="{% url 'activity_detail' activity.pk %}">Abrir atividade →</a>
-      </article>
-    {% empty %}
-      <div class="panel empty-state"><p>Ainda não há atividades nesta turma.</p></div>
-    {% endfor %}
+  <div class="classroom-layout">
+    <section aria-labelledby="activities-title">
+      <div class="section-heading"><h2 id="activities-title">Atividades</h2></div>
+      <div class="grid">
+        {% for activity in activities %}
+          <article class="panel classroom-card activity-list-item">
+            <h3>{{ activity.title }}</h3>
+            <a class="button button-small" href="{% url 'activity_detail' activity.pk %}">Ver detalhes</a>
+          </article>
+        {% empty %}
+          <div class="panel empty-state"><p>Ainda não há atividades nesta turma.</p></div>
+        {% endfor %}
+      </div>
+    </section>
+
+    <aside class="classroom-sidebar">
+      <section class="classroom-teacher-card panel" aria-label="Professor da turma">
+        <span class="classroom-teacher-avatar" aria-hidden="true">{{ classroom.teacher.username|first|upper }}</span>
+        <div>
+          <div class="classroom-teacher-label">Professor</div>
+          <div class="classroom-teacher-name">{{ classroom.teacher.username }}</div>
+        </div>
+      </section>
+      <section class="classroom-roster panel" aria-labelledby="roster-title">
+      <div class="classroom-roster-heading">
+        <h2 id="roster-title">Alunos</h2>
+        <span>{{ students|length }}</span>
+      </div>
+      <ul class="roster-list">
+        {% for student in students %}
+          <li>
+            <span class="roster-avatar" aria-hidden="true">{{ student.student.username|first|upper }}</span>
+            <span class="roster-username">{{ student.student.username }}</span>
+          </li>
+        {% empty %}
+          <li class="roster-empty">Ainda não há alunos matriculados.</li>
+        {% endfor %}
+      </ul>
+      </section>
+    </aside>
   </div>
 {% endblock %}

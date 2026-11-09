@@ -1,7 +1,7 @@
 {% extends "plataforma/base.html" %}
 {% block title %}{{ activity.title }}{% endblock %}
 {% block content %}
-  <a class="back-link" href="{% url 'classroom_detail' activity.classroom.pk %}">← {{ activity.classroom.name }}</a>
+  <a class="back-link" href="{% url 'classroom_detail' activity.classroom.pk %}">← Voltar para a turma</a>
   <section class="panel activity-panel">
     <div class="eyebrow">ATIVIDADE · ATÉ {{ activity.max_points }} PONTOS</div>
     <h1>{{ activity.title }}</h1>

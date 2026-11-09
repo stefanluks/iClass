@@ -160,6 +160,11 @@ def classroom_detail(request, classroom_id):
         {
             "classroom": classroom,
             "activities": classroom.activities.all(),
+            "students": classroom.enrollments.filter(
+                student__profile__role=Profile.Role.STUDENT,
+                student__is_active=True,
+                student__is_staff=False,
+            ).select_related("student").order_by("student__username"),
             "is_teacher": classroom.teacher_id == request.user.pk,
         },
     )
