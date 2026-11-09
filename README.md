@@ -42,6 +42,8 @@ Configure o interpretador do VS Code para `.venv\Scripts\python.exe`. O banco
 - Alunos podem presentear colegas de uma turma em comum. A busca de destinatários
   só exibe colegas dessas turmas; o servidor valida a propriedade e registra a
   transferência da carta.
+- Cada usuário pode editar seu nome de usuário e e-mail e escolher um ícone de
+  perfil, exibido na navegação, no ranking e nas listas de turma.
 
 ## Segurança e produção
 

@@ -19,6 +19,7 @@ from .forms import (
     CardGiftForm,
     ClassroomForm,
     GradeForm,
+    ProfileEditForm,
     StudentRegistrationForm,
     SubmissionForm,
 )
@@ -94,6 +95,20 @@ def ranking(request):
     return render(request, "plataforma/ranking.html", {"students": students})
 
 
+@login_required
+def edit_profile(request):
+    form = ProfileEditForm(request.POST or None, user=request.user)
+    if request.method == "POST" and form.is_valid():
+        request.user.username = form.cleaned_data["username"]
+        request.user.email = form.cleaned_data["email"]
+        request.user.profile.avatar = form.cleaned_data["avatar"]
+        request.user.save(update_fields=("username", "email"))
+        request.user.profile.save(update_fields=("avatar",))
+        messages.success(request, "Seu perfil foi atualizado.")
+        return redirect("edit_profile")
+    return render(request, "plataforma/profile.html", {"form": form})
+
+
 def signup(request):
     if request.user.is_authenticated:
         return redirect("home")
@@ -119,6 +134,7 @@ def create_classroom(request):
         "title": "Criar turma",
         "form": form,
         "submit_label": "Criar turma",
+        "wide_form": True,
     })
 
 
@@ -363,6 +379,7 @@ def create_card(request):
         "form": form,
         "submit_label": "Adicionar carta",
         "help_text": "As cores são definidas automaticamente quando a carta é sorteada.",
+        "wide_form": True,
     })
 
 

@@ -14,6 +14,7 @@ from .models import (
     CardDefinition,
     CardInstance,
     Classroom,
+    Profile,
     Spin,
     StudentSubmission,
     TradingOffer,
@@ -32,6 +33,33 @@ class StudentRegistrationForm(UserCreationForm):
         model = User
         fields = ("username", "email")
         labels = {"username": "Nome de usuário"}
+
+
+class ProfileEditForm(forms.Form):
+    username = forms.CharField(
+        max_length=User._meta.get_field("username").max_length,
+        validators=User._meta.get_field("username").validators,
+        label="Nome de usuário",
+    )
+    email = forms.EmailField(label="E-mail")
+    avatar = forms.ChoiceField(
+        choices=Profile.AVATAR_CHOICES,
+        widget=forms.RadioSelect,
+        label="Ícone de perfil",
+    )
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        self.fields["username"].initial = user.username
+        self.fields["email"].initial = user.email
+        self.fields["avatar"].initial = user.profile.avatar
+
+    def clean_username(self):
+        username = self.cleaned_data["username"]
+        if User.objects.filter(username=username).exclude(pk=self.user.pk).exists():
+            raise forms.ValidationError("Este nome de usuário já está em uso.")
+        return username
 
 
 class ClassroomForm(forms.ModelForm):

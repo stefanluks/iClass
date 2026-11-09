@@ -64,7 +64,7 @@
 
     <aside class="classroom-sidebar">
       <section class="classroom-teacher-card panel" aria-label="Professor da turma">
-        <span class="classroom-teacher-avatar" aria-hidden="true">{{ classroom.teacher.username|first|upper }}</span>
+        <span class="classroom-teacher-avatar avatar-sprite avatar-sprite-{{ classroom.teacher.profile.avatar }}" aria-hidden="true"></span>
         <div>
           <div class="classroom-teacher-label">Professor</div>
           <div class="classroom-teacher-name">{{ classroom.teacher.username }}</div>
@@ -78,7 +78,7 @@
       <ul class="roster-list">
         {% for student in students %}
           <li>
-            <span class="roster-avatar" aria-hidden="true">{{ student.student.username|first|upper }}</span>
+            <span class="roster-avatar avatar-sprite avatar-sprite-{{ student.student.profile.avatar }}" aria-hidden="true"></span>
             <span class="roster-username">{{ student.student.username }}</span>
           </li>
         {% empty %}

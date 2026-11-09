@@ -1,7 +1,7 @@
 {% extends "plataforma/base.html" %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
-  <section class="form-panel panel">
+  <section class="form-panel panel{% if wide_form %} form-panel-wide{% endif %}">
     <a class="back-link" href="{% url 'home' %}">← Voltar</a>
     <div class="eyebrow">CONFIGURAÇÃO</div>
     <h1>{{ title }}</h1>

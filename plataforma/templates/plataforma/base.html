@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <title>{% block title %}iClass{% endblock %} · iClass</title>
+  <link rel="icon" type="image/png" href="{% static 'assets/logo.png' %}">
   <link rel="stylesheet" href="{% static 'plataforma/style.css' %}">
 </head>
 <body>
@@ -23,6 +24,10 @@
         {% elif user.profile.role == "student" %}
           <a href="{% url 'collection' %}">Coleção</a>
         {% endif %}
+        <a class="profile-nav-link" href="{% url 'edit_profile' %}">
+          <span class="profile-nav-avatar avatar-sprite avatar-sprite-{{ user.profile.avatar }}" aria-hidden="true"></span>
+          Perfil
+        </a>
         <form class="nav-form" action="{% url 'logout' %}" method="post">
           {% csrf_token %}
           <button class="nav-link" type="submit">Sair</button>

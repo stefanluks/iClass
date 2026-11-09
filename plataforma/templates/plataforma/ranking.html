@@ -13,7 +13,7 @@
     {% for student in students %}
       <article class="ranking-row{% if forloop.counter <= 3 %} ranking-podium{% endif %}">
         <span class="ranking-position" aria-label="{{ forloop.counter }}º lugar">{{ forloop.counter }}</span>
-        <span class="ranking-avatar" aria-hidden="true">{{ student.user.username|first|upper }}</span>
+        <span class="ranking-avatar avatar-sprite avatar-sprite-{{ student.avatar }}" aria-hidden="true"></span>
         <strong class="ranking-name">{{ student.user.username }}</strong>
         <span class="ranking-points"><strong>{{ student.total_points }}</strong> pontos</span>
       </article>

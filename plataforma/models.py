@@ -24,10 +24,24 @@ class Profile(models.Model):
         STUDENT = "student", "Aluno"
         TEACHER = "teacher", "Professor"
 
+    AVATAR_CHOICES = (
+        ("0", "Lagarto mágico"),
+        ("1", "Programador JavaScript"),
+        ("2", "Mago Java"),
+        ("3", "Inventora de robôs"),
+        ("4", "Programador cyberpunk"),
+        ("5", "Cristal"),
+        ("6", "Elefante PHP"),
+        ("7", "Mascote Go"),
+        ("8", "Engrenagem"),
+        ("9", "Pássaro dourado"),
+    )
+
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
     role = models.CharField(max_length=10, choices=Role.choices, default=Role.STUDENT)
     points = models.PositiveIntegerField(default=0)
     total_points = models.PositiveIntegerField(default=0)
+    avatar = models.CharField(max_length=8, choices=AVATAR_CHOICES, default="1")
 
     def __str__(self):
         return f"{self.user.username} ({self.get_role_display()})"

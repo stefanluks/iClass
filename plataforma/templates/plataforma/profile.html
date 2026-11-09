@@ -1,0 +1,37 @@
+{% extends "plataforma/base.html" %}
+{% block title %}Meu perfil{% endblock %}
+{% block content %}
+  <section class="form-panel panel profile-panel">
+    <a class="back-link" href="{% url 'home' %}">← Voltar</a>
+    <div class="eyebrow">SUA CONTA</div>
+    <h1>Meu perfil</h1>
+    <p>Atualize seu nome de usuário, e-mail e ícone de perfil.</p>
+    <form method="post">
+      {% csrf_token %}
+      {% for field in form %}
+        <div class="field{% if field.name == 'avatar' %} avatar-field{% endif %}">
+          {% if field.name == "avatar" %}
+            <fieldset>
+              <legend>{{ field.label }}</legend>
+              <div class="avatar-slider" id="{{ field.id_for_label }}" tabindex="0" aria-label="Ícones de perfil; role horizontalmente para ver mais">
+                {% for choice in field %}
+                  <label class="avatar-choice" for="{{ choice.id_for_label }}">
+                    {{ choice.tag }}
+                    <span class="avatar-choice-image avatar-sprite avatar-sprite-{{ choice.data.value }}" aria-hidden="true"></span>
+                    <span class="avatar-choice-label">{{ choice.choice_label }}</span>
+                  </label>
+                {% endfor %}
+              </div>
+            </fieldset>
+          {% else %}
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+          {% endif %}
+          {% for error in field.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+        </div>
+      {% endfor %}
+      {% for error in form.non_field_errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+      <button class="button button-wide" type="submit">Salvar alterações</button>
+    </form>
+  </section>
+{% endblock %}

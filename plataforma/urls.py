@@ -8,6 +8,7 @@ urlpatterns = [
     path("", views.home, name="home"),
     path("ranking/", views.ranking, name="ranking"),
     path("conta/cadastrar/", views.signup, name="signup"),
+    path("conta/perfil/", views.edit_profile, name="edit_profile"),
     path(
         "conta/entrar/",
         auth_views.LoginView.as_view(template_name="plataforma/login.html"),
