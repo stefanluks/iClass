@@ -24,16 +24,20 @@ button, input, textarea, select { font: inherit; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  background: #fff;
-  border-bottom: 1px solid var(--line);
+  background: linear-gradient(105deg, #fff 0%, #fff 72%, #fffaf0 100%);
+  border-bottom: 2px solid #7139d4;
+  box-shadow: 0 2px 0 #f4c52f, 0 8px 26px rgb(40 23 95 / 7%);
 }
-.brand { display: flex; align-items: center; gap: 9px; color: var(--ink); font: 700 23px "Segoe UI", sans-serif; letter-spacing: -1.5px; }
-.brand-mark { display: grid; width: 31px; height: 31px; place-items: center; border-radius: 10px; background: var(--violet); color: white; }
+.brand { display: inline-flex; flex: 0 0 auto; align-items: center; padding: 5px 10px; border-radius: 13px; transition: background .18s ease, transform .18s ease; }
+.brand:hover { background: #f5f0ff; transform: translateY(-1px); }
+.brand-logo { display: block; width: 132px; height: 50px; object-fit: contain; }
 .topbar nav, .actions, .inline-form, .nav-form { display: flex; align-items: center; gap: 12px; }
-.topbar nav { gap: 24px; color: var(--muted); font-size: 14px; }
+.topbar nav { gap: 8px; color: var(--muted); font-size: 14px; }
+.topbar nav > a:not(.button) { padding: 10px 13px; border-radius: 9px; color: #55458d; font-weight: 600; transition: background .15s ease, color .15s ease; }
+.topbar nav > a:not(.button):hover { background: #f2edff; color: #5423b7; }
 .nav-form { margin: 0; }
-.nav-link { border: 0; padding: 0; color: var(--muted); background: transparent; cursor: pointer; }
-.nav-link:hover { color: var(--violet); }
+.nav-link { border: 0; padding: 10px 13px; border-radius: 9px; color: #55458d; background: transparent; font-weight: 600; cursor: pointer; transition: background .15s ease, color .15s ease; }
+.nav-link:hover { background: #fff5d8; color: #895b00; }
 .page { width: min(1120px, 90vw); margin: 42px auto 80px; }
 .footer { padding: 26px; border-top: 1px solid var(--line); color: var(--muted); text-align: center; font-size: 13px; }
 h1, h2, h3, p { margin-top: 0; }
@@ -231,8 +235,11 @@ input:focus, textarea:focus, select:focus { border-color: #968be8; box-shadow: 0
 .gift-modal-close:hover { background: #e8e5fb; }
 .gift-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
 @media (max-width: 700px) {
-  .topbar { min-height: 66px; padding: 0 5vw; }
-  .topbar nav { gap: 13px; font-size: 13px; }
+  .topbar { min-height: 66px; padding: 0 4vw; }
+  .brand { padding: 4px 5px; }
+  .brand-logo { width: 105px; height: 42px; }
+  .topbar nav { gap: 3px; font-size: 13px; }
+  .topbar nav > a:not(.button), .nav-link { padding: 9px 8px; }
   .page { width: 90vw; margin-top: 26px; }
   .hero { padding: 48px 0 72px; }
   .welcome { align-items: flex-start; flex-direction: column; }

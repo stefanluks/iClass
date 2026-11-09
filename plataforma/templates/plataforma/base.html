@@ -10,7 +10,9 @@
 </head>
 <body>
   <header class="topbar">
-    <a class="brand" href="{% url 'home' %}"><span class="brand-mark">i</span>class</a>
+    <a class="brand" href="{% url 'home' %}" aria-label="iClass — início">
+      <img class="brand-logo" src="{% static 'assets/logo.png' %}" alt="iClass">
+    </a>
     <nav aria-label="Navegação principal">
       {% if user.is_authenticated %}
         <a href="{% url 'home' %}">Início</a>
