@@ -1,4 +1,5 @@
 {% extends "plataforma/base.html" %}
+{% load static %}
 {% block title %}Coleção{% endblock %}
 {% block content %}
   <section class="welcome">
@@ -49,12 +50,21 @@
             <div class="pack-chest-base"></div>
             <div class="pack-chest-lock"></div>
           </div>
-          <article class="collectible pack-loot-card" style="--card-color: {{ opened_spin.card.color }}">
-            <div class="pack-card-symbol" aria-hidden="true">&lt;/&gt;</div>
-            <span class="rarity-badge">RARIDADE {{ opened_spin.card.definition.rarity }}</span>
-            <h3 id="pack-reveal-title">{{ opened_spin.card.definition.name }}</h3>
-            <p>{{ opened_spin.card.definition.description }}</p>
-            <span class="pack-card-binary" aria-hidden="true">01000011 · 01001111 · 01000100 01000101</span>
+          <article class="collectible pack-loot-card{% if opened_spin.card.definition.image %} collectible-with-art{% else %} collectible-no-art{% endif %}" style="--card-color: {{ opened_spin.card.color }}">
+            {% if opened_spin.card.definition.image %}
+              <h3 class="visually-hidden" id="pack-reveal-title">{{ opened_spin.card.definition.name }}</h3>
+              <img
+                class="card-art pack-loot-art"
+                src="{% static opened_spin.card.definition.image %}"
+                alt="{{ opened_spin.card.definition.name }} — raridade {{ opened_spin.card.definition.rarity }}. {{ opened_spin.card.definition.description }}"
+              >
+            {% else %}
+              <div class="pack-card-symbol" aria-hidden="true">&lt;/&gt;</div>
+              <span class="rarity-badge">RARIDADE {{ opened_spin.card.definition.rarity }}</span>
+              <h3 id="pack-reveal-title">{{ opened_spin.card.definition.name }}</h3>
+              <p>{{ opened_spin.card.definition.description }}</p>
+              <span class="pack-card-binary" aria-hidden="true">01000011 · 01001111 · 01000100 01000101</span>
+            {% endif %}
           </article>
         </div>
 
@@ -67,10 +77,19 @@
   <section id="colecao">
     <div class="card-grid">
       {% for card in inventory %}
-        <article class="collectible" style="--card-color: {{ card.color }}">
-          <span class="rarity-badge">RARIDADE {{ card.definition.rarity }}</span>
-          <h3>{{ card.definition.name }}</h3>
-          <p>{{ card.definition.description }}</p>
+        <article class="collectible{% if card.definition.image %} collectible-with-art{% endif %}" style="--card-color: {{ card.color }}">
+          {% if card.definition.image %}
+            <img
+              class="card-art"
+              src="{% static card.definition.image %}"
+              alt="{{ card.definition.name }} — raridade {{ card.definition.rarity }}. {{ card.definition.description }}"
+              loading="lazy"
+            >
+          {% else %}
+            <span class="rarity-badge">RARIDADE {{ card.definition.rarity }}</span>
+            <h3>{{ card.definition.name }}</h3>
+            <p>{{ card.definition.description }}</p>
+          {% endif %}
         </article>
       {% empty %}
         <div class="panel empty-state"><p>Suas cartas aparecerão aqui depois que você abrir um pacote.</p></div>

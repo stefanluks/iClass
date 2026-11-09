@@ -33,6 +33,9 @@ Configure o interpretador do VS Code para `.venv\Scripts\python.exe`. O banco
   servidor e a cor não pode ser escolhida pelo aluno: A/B/C recebem cores
   aleatórias, S é prateada e S+ é dourada. Professores adicionam cartas ao
   catálogo, que fica disponível para todos os pacotes.
+- As artes das cinco cartas iniciais são recortadas em `plataforma/static/cartas`
+  e vinculadas às definições pelo campo de imagem; cartas sem arte cadastrada
+  continuam usando a apresentação textual.
 - Alunos podem presentear colegas de uma turma em comum. A busca de destinatários
   só exibe colegas dessas turmas; o servidor valida a propriedade e registra a
   transferência da carta.

@@ -62,7 +62,7 @@ class StudentSubmissionAdmin(admin.ModelAdmin):
 
 @admin.register(CardDefinition)
 class CardDefinitionAdmin(admin.ModelAdmin):
-    list_display = ("name", "rarity", "created_by", "created_at")
+    list_display = ("name", "rarity", "image", "created_by", "created_at")
     list_filter = ("rarity",)
     search_fields = ("name", "description")
 

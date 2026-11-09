@@ -116,6 +116,7 @@ class CardDefinition(models.Model):
     name = models.CharField(max_length=100)
     description = models.CharField(max_length=240)
     rarity = models.CharField(max_length=2, choices=Rarity.choices)
+    image = models.CharField(max_length=255, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
