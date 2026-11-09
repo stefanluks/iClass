@@ -142,7 +142,10 @@ def create_classroom(request):
 @require_POST
 def join_classroom(request):
     code = request.POST.get("join_code", "").strip().upper()
-    classroom = get_object_or_404(Classroom, join_code=code, is_active=True)
+    classroom = Classroom.objects.filter(join_code=code, is_active=True).first()
+    if classroom is None:
+        messages.error(request, "Não encontramos uma turma ativa com esse código.")
+        return redirect("home")
     if Enrollment.objects.filter(classroom=classroom, student=request.user).exists():
         messages.info(request, "Você já está nesta turma.")
     else:

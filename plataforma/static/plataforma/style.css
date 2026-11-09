@@ -93,7 +93,7 @@ p { color: var(--muted); line-height: 1.65; }
 .classroom-card-content .join-code { margin-top: auto; overflow-wrap: anywhere; }
 .classroom-card-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; padding-top: 14px; }
 .join-code { padding: 11px 13px; border: 1px dashed #c9c4ed; border-radius: 10px; background: #f8f7ff; color: var(--ink); font-size: 14px; }
-.join-code strong { margin-left: 5px; color: var(--violet-dark); letter-spacing: .08em; }
+.join-code strong { margin-left: 5px; color: var(--violet-dark); font-size: 12px; letter-spacing: .06em; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 30px 0 15px; }
 .section-heading h2 { margin: 0; }
 .section-heading a { font-size: 14px; font-weight: 600; }
@@ -258,6 +258,9 @@ input:focus, textarea:focus, select:focus { border-color: #968be8; box-shadow: 0
 .gift-modal-close { display: grid; width: 34px; height: 34px; flex: 0 0 34px; place-items: center; border: 0; border-radius: 50%; background: #f0effb; color: var(--ink); font-size: 24px; cursor: pointer; }
 .gift-modal-close:hover { background: #e8e5fb; }
 .gift-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.join-classroom-modal > form > label { display: block; margin-bottom: 7px; color: var(--ink); font-size: 14px; font-weight: 600; }
+.join-classroom-modal > form > input { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; color: var(--ink); text-transform: uppercase; }
+.join-classroom-modal > form > input:focus { border-color: var(--violet); outline: 3px solid rgb(104 88 223 / 15%); }
 @media (max-width: 700px) {
   .topbar { min-height: 66px; padding: 0 4vw; }
   .brand { padding: 4px 5px; }

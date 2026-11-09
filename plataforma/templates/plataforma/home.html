@@ -62,6 +62,13 @@
     <section>
       <div class="section-heading">
         <h2>Minhas turmas</h2>
+        <button
+          class="button button-small"
+          type="button"
+          id="open-join-classroom"
+          aria-haspopup="dialog"
+          aria-controls="join-classroom-dialog"
+        >Entrar em turma</button>
       </div>
       <div class="grid">
         {% for enrollment in enrollments %}
@@ -85,5 +92,48 @@
         {% endfor %}
       </div>
     </section>
+    <dialog class="gift-modal join-classroom-modal" id="join-classroom-dialog" aria-labelledby="join-classroom-title">
+      <div class="gift-modal-header">
+        <h2 id="join-classroom-title">Entrar em uma turma</h2>
+        <form method="dialog">
+          <button class="gift-modal-close" type="submit" aria-label="Fechar">×</button>
+        </form>
+      </div>
+      <p>Digite o código de entrada compartilhado pelo professor.</p>
+      <form action="{% url 'join_classroom' %}" method="post">
+        {% csrf_token %}
+        <label for="join-classroom-code">Código da turma</label>
+        <input
+          id="join-classroom-code"
+          type="text"
+          name="join_code"
+          minlength="5"
+          maxlength="5"
+          autocomplete="off"
+          autocapitalize="characters"
+          required
+        >
+        <div class="gift-modal-actions">
+          <button class="button button-quiet" type="button" id="cancel-join-classroom">Cancelar</button>
+          <button class="button" type="submit">Entrar na turma</button>
+        </div>
+      </form>
+    </dialog>
+    <script>
+      (() => {
+        const dialog = document.getElementById("join-classroom-dialog");
+        const codeInput = document.getElementById("join-classroom-code");
+        document.getElementById("open-join-classroom").addEventListener("click", () => {
+          dialog.showModal();
+          codeInput.focus();
+        });
+        document.getElementById("cancel-join-classroom").addEventListener("click", () => {
+          dialog.close();
+        });
+        dialog.addEventListener("click", (event) => {
+          if (event.target === dialog) dialog.close();
+        });
+      })();
+    </script>
   {% endif %}
 {% endblock %}

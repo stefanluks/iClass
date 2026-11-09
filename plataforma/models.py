@@ -16,7 +16,11 @@ def submission_upload_path(instance, filename):
 
 
 def generate_join_code():
-    return secrets.token_hex(8).upper()
+    alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    while True:
+        code = "".join(secrets.choice(alphabet) for _ in range(5))
+        if not Classroom.objects.filter(join_code=code).exists():
+            return code
 
 
 class Profile(models.Model):
@@ -53,7 +57,7 @@ class Classroom(models.Model):
     )
     name = models.CharField(max_length=100)
     description = models.TextField(blank=True)
-    join_code = models.CharField(max_length=16, unique=True, default=generate_join_code)
+    join_code = models.CharField(max_length=5, unique=True, default=generate_join_code)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
