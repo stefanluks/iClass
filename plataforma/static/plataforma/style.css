@@ -232,13 +232,39 @@ input:focus, textarea:focus, select:focus { border-color: #968be8; box-shadow: 0
 .stack { display: grid; gap: 14px; }
 .submission-heading { display: flex; align-items: center; justify-content: space-between; gap: 15px; }
 .submission-heading h2, .submission-heading h3 { margin: 0; }
+.submission-heading > div { min-width: 0; }
+.submission-date { display: block; margin-top: 5px; color: var(--muted); font-size: 12px; }
+.submission-preview-button { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 7px; }
+.submission-preview-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.8; }
+.submission-tabs { display: flex; gap: 8px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
+.submission-tabs .submission-tab { display: inline-flex; min-height: 42px; align-items: center; gap: 8px; margin-bottom: -1px; padding: 9px 16px; border: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 10px 10px 0 0; background: #fff; color: var(--muted); font-size: 14px; font-weight: 700; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
+.submission-tabs .submission-tab:hover { border-color: #c9c3f2; background: #f8f7ff; color: var(--violet-dark); }
+.submission-tabs .submission-tab[aria-selected="true"] { border-color: var(--violet); background: var(--violet); color: #fff; }
+.submission-tabs .submission-tab:focus-visible { outline: 3px solid rgb(104 88 223 / 35%); outline-offset: 3px; }
+.submission-tabs .submission-tab span { padding: 2px 7px; border-radius: 999px; background: #f0effb; color: var(--violet-dark); font-size: 11px; }
+.submission-tabs .submission-tab[aria-selected="true"] span { background: rgb(255 255 255 / 20%); color: #fff; }
+.submission-tab-panel[hidden] { display: none; }
+.submission-feedback { margin-bottom: 0; }
 .submission-image { display: block; width: min(100%, 560px); max-height: 70vh; margin: 12px 0; border: 1px solid var(--line); border-radius: 12px; object-fit: contain; }
 .submission-file-link { margin: 10px 0; }
+.submission-preview-modal { width: min(900px, calc(100vw - 32px)); max-height: min(90vh, 850px); overflow: auto; }
+.submission-preview-modal .gift-modal-header { margin-bottom: 18px; }
+.submission-preview-modal .gift-modal-header h2 { overflow-wrap: anywhere; }
+.submission-answer { margin: 0; padding: 16px; border-radius: 10px; background: #f7f8fc; }
+.submission-preview-image { width: auto; max-width: 100%; max-height: 72vh; margin: 0 auto; }
+.submission-document-preview { display: block; width: 100%; height: min(70vh, 720px); border: 1px solid var(--line); border-radius: 10px; }
+.submission-document-download { margin-top: 12px; }
 .status { padding: 5px 9px; border-radius: 999px; background: #f0effb; color: var(--violet-dark); font-size: 11px; font-weight: 700; }
 .status-approved { background: #e7f6ec; color: #23804a; }
 .status-rejected { background: #fff0ef; color: #b64b4b; }
 .grade-form { max-width: 560px; }
 .grade-form .field { margin: 11px 0; }
+.grade-action { min-width: 112px; }
+.grade-action-approve { background: #23804a; }
+.grade-action-approve:hover { background: #17653a; }
+.grade-action-reject { background: #b64b4b; }
+.grade-action-reject:hover { background: #963737; }
+.grade-action:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 .messages { display: grid; gap: 8px; margin-bottom: 20px; }
 .message { padding: 12px 15px; border: 1px solid #cfe8d6; border-radius: 10px; background: #effaf2; color: #24643a; font-size: 14px; }
 .message-error { border-color: #f0d0d0; background: #fff2f1; color: #943d3d; }
@@ -277,6 +303,10 @@ input:focus, textarea:focus, select:focus { border-color: #968be8; box-shadow: 0
   .section-heading { align-items: flex-start; }
   .gift-modal { padding: 21px; }
   .gift-modal-actions { flex-wrap: wrap; }
+  .submission-heading { align-items: flex-start; }
+  .submission-preview-button { padding: 8px; }
+  .submission-preview-button span { display: none; }
+  .submission-tab { flex: 1; justify-content: center; padding-right: 8px; padding-left: 8px; }
   .classroom-layout { grid-template-columns: 1fr; }
   .activity-list-item { gap: 12px; }
   .classroom-sidebar { position: static; grid-row: 1; }

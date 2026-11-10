@@ -1,0 +1,61 @@
+<article class="panel submission-card">
+  <div class="submission-heading">
+    <div>
+      <h3>{{ submission.student.username }}</h3>
+      <time class="submission-date" datetime="{{ submission.submitted_at|date:'c' }}">
+        Enviada em {{ submission.submitted_at|date:"d/m/Y H:i" }}
+      </time>
+    </div>
+    <button
+      class="button button-small button-quiet submission-preview-button"
+      type="button"
+      aria-label="Ver resposta de {{ submission.student.username }}"
+      aria-haspopup="dialog"
+      data-preview-template="submission-preview-{{ submission.pk }}"
+      data-preview-title="Resposta de {{ submission.student.username }}"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path>
+        <circle cx="12" cy="12" r="3"></circle>
+      </svg>
+      <span>Ver resposta</span>
+    </button>
+  </div>
+  {% if submission.status == "pending" %}
+    <form action="{% url 'grade_submission' submission.pk %}" method="post" class="grade-form">
+      {% csrf_token %}
+      <div class="field">
+        <label for="points-{{ submission.pk }}">Pontos (0–{{ activity.max_points }})</label>
+        <input id="points-{{ submission.pk }}" type="number" name="points_awarded" min="0" max="{{ activity.max_points }}">
+      </div>
+      <div class="field">
+        <label for="feedback-{{ submission.pk }}">Comentário</label>
+        <textarea id="feedback-{{ submission.pk }}" name="feedback" rows="2" maxlength="500"></textarea>
+      </div>
+      <div class="actions">
+        <button class="button button-small grade-action grade-action-approve" type="submit" name="action" value="approve">Aprovar</button>
+        <button class="button button-small grade-action grade-action-reject" type="submit" name="action" value="reject">Reprovar</button>
+      </div>
+    </form>
+  {% else %}
+    <p class="help-text submission-feedback">
+      Pontuação concedida: {{ submission.points_awarded }}{% if submission.feedback %} · {{ submission.feedback }}{% endif %}
+    </p>
+  {% endif %}
+</article>
+
+<template id="submission-preview-{{ submission.pk }}">
+  {% if submission.answer %}
+    <p class="preserve-lines submission-answer">{{ submission.answer }}</p>
+  {% endif %}
+  {% if submission.attachment %}
+    {% if activity.answer_type == "image" %}
+      <img class="submission-image submission-preview-image" src="{% url 'submission_attachment' submission.pk %}" alt="Imagem enviada por {{ submission.student.username }}">
+    {% elif submission.attachment.name|lower|slice:"-4:" == ".pdf" %}
+      <iframe class="submission-document-preview" src="{% url 'submission_attachment' submission.pk %}" title="Documento PDF enviado por {{ submission.student.username }}"></iframe>
+    {% else %}
+      <iframe class="submission-document-preview" src="{% url 'submission_attachment' submission.pk %}?preview=1" title="Prévia do documento enviado por {{ submission.student.username }}"></iframe>
+      <a class="button button-small button-quiet submission-document-download" href="{% url 'submission_attachment' submission.pk %}">Baixar documento original</a>
+    {% endif %}
+  {% endif %}
+</template>

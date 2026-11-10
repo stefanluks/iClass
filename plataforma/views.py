@@ -1,5 +1,7 @@
 from functools import wraps
 from pathlib import Path
+from xml.etree import ElementTree
+from zipfile import BadZipFile, ZipFile
 
 from django.contrib import messages
 from django.contrib.auth import login
@@ -224,7 +226,17 @@ def activity_detail(request, activity_id):
 
     context = {"activity": activity, "is_teacher": teacher_view}
     if teacher_view:
-        context["submissions"] = activity.submissions.select_related("student").all()
+        submissions = list(activity.submissions.select_related("student").all())
+        context["pending_submissions"] = [
+            submission
+            for submission in submissions
+            if submission.status == StudentSubmission.Status.PENDING
+        ]
+        context["reviewed_submissions"] = [
+            submission
+            for submission in submissions
+            if submission.status != StudentSubmission.Status.PENDING
+        ]
     else:
         context["submission"] = activity.submissions.filter(student=request.user).first()
     return render(request, "plataforma/activity_detail.html", context)
@@ -296,12 +308,44 @@ def submission_attachment(request, submission_id):
 
     extension = Path(submission.attachment.name).suffix.lower()
     image_types = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
+    if extension == ".docx" and request.GET.get("preview") == "1":
+        try:
+            with submission.attachment.open("rb") as attachment_file:
+                with ZipFile(attachment_file) as document:
+                    root = ElementTree.fromstring(document.read("word/document.xml"))
+        except (BadZipFile, KeyError, ElementTree.ParseError, OSError):
+            return HttpResponse(
+                "Não foi possível gerar uma prévia deste documento.",
+                status=422,
+                content_type="text/plain; charset=utf-8",
+            )
+
+        word_namespace = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        paragraphs = []
+        for paragraph in root.iter(f"{word_namespace}p"):
+            parts = []
+            for element in paragraph.iter():
+                if element.tag == f"{word_namespace}t":
+                    parts.append(element.text or "")
+                elif element.tag == f"{word_namespace}tab":
+                    parts.append("\t")
+                elif element.tag == f"{word_namespace}br":
+                    parts.append("\n")
+            paragraphs.append("".join(parts))
+        response = HttpResponse(
+            "\n\n".join(paragraphs),
+            content_type="text/plain; charset=utf-8",
+        )
+        response["X-Content-Type-Options"] = "nosniff"
+        response["Cache-Control"] = "private, no-store"
+        return response
+
     content_type = image_types.get(extension, "application/octet-stream")
     response = FileResponse(
         submission.attachment.open("rb"),
-        as_attachment=extension not in image_types,
+        as_attachment=extension not in image_types and extension != ".pdf",
         filename=f"resposta{extension}",
-        content_type=content_type,
+        content_type="application/pdf" if extension == ".pdf" else content_type,
     )
     response["X-Content-Type-Options"] = "nosniff"
     response["Cache-Control"] = "private, no-store"

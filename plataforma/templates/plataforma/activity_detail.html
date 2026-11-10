@@ -10,49 +10,91 @@
 
   {% if is_teacher %}
     <div class="section-heading"><h2>Respostas dos alunos</h2></div>
-    <div class="stack">
-      {% for submission in submissions %}
-        <article class="panel submission-card">
-          <div class="submission-heading">
-            <h3>{{ submission.student.username }}</h3>
-            <span class="status status-{{ submission.status }}">{{ submission.get_status_display }}</span>
-          </div>
-          {% if submission.answer %}
-            <p class="preserve-lines">{{ submission.answer }}</p>
-          {% endif %}
-          {% if submission.attachment %}
-            {% if activity.answer_type == "image" %}
-              <a href="{% url 'submission_attachment' submission.pk %}" target="_blank" rel="noopener">
-                <img class="submission-image" src="{% url 'submission_attachment' submission.pk %}" alt="Imagem enviada por {{ submission.student.username }}">
-              </a>
-            {% else %}
-              <a class="button button-small button-quiet submission-file-link" href="{% url 'submission_attachment' submission.pk %}">Baixar documento</a>
-            {% endif %}
-          {% endif %}
-          {% if submission.status == "pending" %}
-            <form action="{% url 'grade_submission' submission.pk %}" method="post" class="grade-form">
-              {% csrf_token %}
-              <div class="field">
-                <label for="points-{{ submission.pk }}">Pontos (0–{{ activity.max_points }})</label>
-                <input id="points-{{ submission.pk }}" type="number" name="points_awarded" min="0" max="{{ activity.max_points }}">
-              </div>
-              <div class="field">
-                <label for="feedback-{{ submission.pk }}">Comentário</label>
-                <textarea id="feedback-{{ submission.pk }}" name="feedback" rows="2" maxlength="500"></textarea>
-              </div>
-              <div class="actions">
-                <button class="button button-small" type="submit" name="action" value="approve">Aprovar</button>
-                <button class="button button-small button-quiet" type="submit" name="action" value="reject">Rejeitar</button>
-              </div>
-            </form>
-          {% else %}
-            <p class="help-text">Pontuação concedida: {{ submission.points_awarded }} · {{ submission.feedback }}</p>
-          {% endif %}
-        </article>
-      {% empty %}
-        <div class="panel empty-state"><p>Nenhuma resposta foi enviada ainda.</p></div>
-      {% endfor %}
+    <div class="submission-tabs" role="tablist" aria-label="Filtrar respostas">
+      <button class="submission-tab" id="pending-tab" type="button" role="tab" aria-selected="true" aria-controls="pending-panel" data-submissions-tab="pending">
+        Pendentes <span>{{ pending_submissions|length }}</span>
+      </button>
+      <button class="submission-tab" id="reviewed-tab" type="button" role="tab" aria-selected="false" aria-controls="reviewed-panel" data-submissions-tab="reviewed" tabindex="-1">
+        Aprovados <span>{{ reviewed_submissions|length }}</span>
+      </button>
     </div>
+    <section class="submission-tab-panel" id="pending-panel" role="tabpanel" aria-labelledby="pending-tab">
+      <div class="stack">
+        {% for submission in pending_submissions %}
+          {% include "plataforma/partials/submission_card.html" with submission=submission activity=activity %}
+        {% empty %}
+          <div class="panel empty-state"><p>Nenhuma resposta pendente.</p></div>
+        {% endfor %}
+      </div>
+    </section>
+    <section class="submission-tab-panel" id="reviewed-panel" role="tabpanel" aria-labelledby="reviewed-tab" hidden>
+      <div class="stack">
+        {% for submission in reviewed_submissions %}
+          {% include "plataforma/partials/submission_card.html" with submission=submission activity=activity %}
+        {% empty %}
+          <div class="panel empty-state"><p>Nenhuma resposta corrigida.</p></div>
+        {% endfor %}
+      </div>
+    </section>
+    <dialog class="gift-modal submission-preview-modal" id="submission-preview-dialog" aria-labelledby="submission-preview-title">
+      <div class="gift-modal-header">
+        <h2 id="submission-preview-title">Resposta do aluno</h2>
+        <form method="dialog">
+          <button class="gift-modal-close" type="submit" aria-label="Fechar">×</button>
+        </form>
+      </div>
+      <div id="submission-preview-content"></div>
+    </dialog>
+    <script>
+      (() => {
+        const tabs = Array.from(document.querySelectorAll("[data-submissions-tab]"));
+        const panels = {
+          pending: document.getElementById("pending-panel"),
+          reviewed: document.getElementById("reviewed-panel"),
+        };
+        const dialog = document.getElementById("submission-preview-dialog");
+        const previewTitle = document.getElementById("submission-preview-title");
+        const previewContent = document.getElementById("submission-preview-content");
+
+        const activateTab = (tab) => {
+          const selected = tab.dataset.submissionsTab;
+          tabs.forEach((item) => {
+            const isSelected = item === tab;
+            item.setAttribute("aria-selected", String(isSelected));
+            item.tabIndex = isSelected ? 0 : -1;
+          });
+          Object.keys(panels).forEach((key) => {
+            panels[key].hidden = key !== selected;
+          });
+        };
+
+        tabs.forEach((tab, index) => {
+          tab.addEventListener("click", () => activateTab(tab));
+          tab.addEventListener("keydown", (event) => {
+            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+            event.preventDefault();
+            const offset = event.key === "ArrowRight" ? 1 : -1;
+            const nextTab = tabs[(index + offset + tabs.length) % tabs.length];
+            activateTab(nextTab);
+            nextTab.focus();
+          });
+        });
+
+        document.querySelectorAll("[data-preview-template]").forEach((button) => {
+          button.addEventListener("click", () => {
+            const template = document.getElementById(button.dataset.previewTemplate);
+            previewTitle.textContent = button.dataset.previewTitle;
+            previewContent.replaceChildren(template.content.cloneNode(true));
+            dialog.showModal();
+          });
+        });
+
+        dialog.addEventListener("click", (event) => {
+          if (event.target === dialog) dialog.close();
+        });
+        dialog.addEventListener("close", () => previewContent.replaceChildren());
+      })();
+    </script>
   {% elif submission %}
     <section class="panel submission-card">
       <div class="submission-heading">
