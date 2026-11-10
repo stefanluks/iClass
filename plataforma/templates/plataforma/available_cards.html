@@ -1,0 +1,32 @@
+{% extends "plataforma/base.html" %}
+{% load static %}
+{% block title %}Cartas disponíveis{% endblock %}
+{% block content %}
+  <section class="welcome">
+    <div>
+      <div class="eyebrow">CATÁLOGO DE RECOMPENSAS</div>
+      <h1>Cartas disponíveis</h1>
+      <p>Confira todas as cartas que podem fazer parte das coleções.</p>
+    </div>
+  </section>
+  <section aria-label="Todas as cartas">
+    <div class="card-grid">
+      {% for card in cards %}
+        <article class="available-card{% if card.rarity == 'S+' %} available-card-rarity-s-plus{% else %} available-card-rarity-{{ card.rarity|lower }}{% endif %}">
+          {% if card.image %}
+            <img
+              class="card-art"
+              src="{% static card.image %}"
+              alt="{{ card.name }} — raridade {{ card.rarity }}"
+              loading="lazy"
+            >
+          {% else %}
+            <div class="available-card-placeholder" role="img" aria-label="Imagem não disponível para {{ card.name }}"></div>
+          {% endif %}
+        </article>
+      {% empty %}
+        <div class="panel empty-state"><p>Ainda não há cartas disponíveis.</p></div>
+      {% endfor %}
+    </div>
+  </section>
+{% endblock %}

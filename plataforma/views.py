@@ -27,6 +27,7 @@ from .forms import (
 )
 from .models import (
     Activity,
+    CardDefinition,
     CardInstance,
     Classroom,
     Enrollment,
@@ -95,6 +96,21 @@ def ranking(request):
         .order_by("-total_points", "user__username")
     )
     return render(request, "plataforma/ranking.html", {"students": students})
+
+
+@login_required
+def available_cards(request):
+    if not (
+        request.user.is_staff
+        or has_role(request.user, Profile.Role.TEACHER)
+        or has_role(request.user, Profile.Role.STUDENT)
+    ):
+        raise PermissionDenied
+    return render(
+        request,
+        "plataforma/available_cards.html",
+        {"cards": CardDefinition.objects.all()},
+    )
 
 
 @login_required

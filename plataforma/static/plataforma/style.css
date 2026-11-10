@@ -274,6 +274,13 @@ input:focus, textarea:focus, select:focus { border-color: #968be8; box-shadow: 0
 .collectible { min-height: 178px; padding: 19px; border: 1px solid var(--card-color); border-top: 5px solid var(--card-color); border-radius: 15px; background: linear-gradient(150deg, #fff, color-mix(in srgb, var(--card-color) 9%, white)); }
 .collectible-with-art { min-height: 0; padding: 0; overflow: hidden; border: 1px solid var(--card-color); background: #fff; }
 .card-art { display: block; width: 100%; aspect-ratio: 1064 / 1478; object-fit: fill; }
+.available-card { --card-color: #7c8798; overflow: hidden; border: 1px solid var(--card-color); border-radius: 15px; background: #fff; }
+.available-card-rarity-b { --card-color: #3c94ae; }
+.available-card-rarity-a { --card-color: #8655c8; }
+.available-card-rarity-s { --card-color: #d19b27; }
+.available-card-rarity-s-plus { --card-color: #d34b9b; }
+.available-card .card-art, .available-card-placeholder { display: block; width: 100%; aspect-ratio: 1064 / 1478; object-fit: fill; }
+.available-card-placeholder { background: linear-gradient(145deg, color-mix(in srgb, var(--card-color) 20%, #fff), color-mix(in srgb, var(--card-color) 5%, #fff)); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .collectible h3 { margin: 17px 0 8px; }
 .collectible p { margin-bottom: 0; font-size: 13px; }
