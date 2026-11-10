@@ -8,7 +8,8 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Case, IntegerField, Q, Sum, Value, When
+from django.db.models.functions import Coalesce
 from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -92,8 +93,41 @@ def ranking(request):
             user__is_active=True,
             user__is_staff=False,
         )
+        .annotate(
+            collection_value=Coalesce(
+                Sum(
+                    Case(
+                        When(
+                            user__cards__definition__rarity=CardDefinition.Rarity.C,
+                            then=Value(10),
+                        ),
+                        When(
+                            user__cards__definition__rarity=CardDefinition.Rarity.B,
+                            then=Value(20),
+                        ),
+                        When(
+                            user__cards__definition__rarity=CardDefinition.Rarity.A,
+                            then=Value(50),
+                        ),
+                        When(
+                            user__cards__definition__rarity=CardDefinition.Rarity.S,
+                            then=Value(100),
+                        ),
+                        When(
+                            user__cards__definition__rarity=CardDefinition.Rarity.S_PLUS,
+                            then=Value(500),
+                        ),
+                        default=Value(0),
+                        output_field=IntegerField(),
+                    ),
+                    filter=Q(user__cards__spin__isnull=True)
+                    | Q(user__cards__spin__status=Spin.Status.CLAIMED),
+                ),
+                Value(0),
+            )
+        )
         .select_related("user")
-        .order_by("-total_points", "user__username")
+        .order_by("-collection_value", "user__username")
     )
     return render(request, "plataforma/ranking.html", {"students": students})
 
@@ -109,7 +143,19 @@ def available_cards(request):
     return render(
         request,
         "plataforma/available_cards.html",
-        {"cards": CardDefinition.objects.all()},
+        {
+            "cards": CardDefinition.objects.annotate(
+                coin_value=Case(
+                    When(rarity=CardDefinition.Rarity.C, then=Value(10)),
+                    When(rarity=CardDefinition.Rarity.B, then=Value(20)),
+                    When(rarity=CardDefinition.Rarity.A, then=Value(50)),
+                    When(rarity=CardDefinition.Rarity.S, then=Value(100)),
+                    When(rarity=CardDefinition.Rarity.S_PLUS, then=Value(500)),
+                    default=Value(0),
+                    output_field=IntegerField(),
+                )
+            )
+        },
     )
 
 

@@ -80,6 +80,35 @@ class PlatformSecurityTests(TestCase):
         self.assertEqual(Classroom.objects.count(), classroom_count)
         self.assertEqual(CardDefinition.objects.count(), card_count)
 
+    def test_ranking_uses_collection_card_values_and_ignores_unclaimed_cards(self):
+        definitions = {
+            rarity: CardDefinition.objects.create(
+                created_by=self.teacher,
+                name=f"Carta {rarity}",
+                description="Carta do ranking.",
+                rarity=rarity,
+            )
+            for rarity in CardDefinition.Rarity.values
+        }
+        for definition in definitions.values():
+            CardInstance.objects.create(
+                definition=definition,
+                owner=self.student,
+                color="#3787c5",
+            )
+        pending_card = CardInstance.objects.create(
+            definition=definitions[CardDefinition.Rarity.S_PLUS],
+            owner=self.student,
+            color="#d4af37",
+        )
+        Spin.objects.create(student=self.student, card=pending_card)
+
+        self.client.force_login(self.student)
+        response = self.client.get(reverse("ranking"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["students"][0].collection_value, 680)
+
     def test_student_can_join_a_class_with_its_code(self):
         joining_student = self.make_user("joiningstudent")
         self.client.force_login(joining_student)

@@ -12,7 +12,7 @@
   <section aria-label="Todas as cartas">
     <div class="card-grid">
       {% for card in cards %}
-        <article class="available-card{% if card.rarity == 'S+' %} available-card-rarity-s-plus{% else %} available-card-rarity-{{ card.rarity|lower }}{% endif %}">
+        <article class="available-card{% if card.rarity == 'S+' %} available-card-rarity-s-plus{% else %} available-card-rarity-{{ card.rarity|lower }}{% endif %}" tabindex="0">
           {% if card.image %}
             <img
               class="card-art"
@@ -23,6 +23,13 @@
           {% else %}
             <div class="available-card-placeholder" role="img" aria-label="Imagem não disponível para {{ card.name }}"></div>
           {% endif %}
+          <div class="available-card-value">
+            <svg class="coin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <circle cx="12" cy="12" r="9"></circle>
+              <path d="M15.5 8.5c-.7-.6-1.6-.9-2.7-.9-1.5 0-2.5.7-2.5 1.8 0 2.8 5.4 1.1 5.4 4 0 1.2-1.1 2-2.8 2-1.1 0-2.2-.4-3-1.1M12 5.7v12.6"></path>
+            </svg>
+            <strong>{{ card.coin_value }}</strong> moedas
+          </div>
         </article>
       {% empty %}
         <div class="panel empty-state"><p>Ainda não há cartas disponíveis.</p></div>

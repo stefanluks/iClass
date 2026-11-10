@@ -5,17 +5,23 @@
     <div>
       <div class="eyebrow">PLACAR DA COMUNIDADE</div>
       <h1>Ranking de alunos</h1>
-      <p>Quem acumula mais pontos ocupa as primeiras posições.</p>
+      <p>As posições são definidas pelo valor total das cartas na coleção.</p>
     </div>
   </section>
 
-  <section class="ranking-list" aria-label="Classificação dos alunos por pontos">
+  <section class="ranking-list" aria-label="Classificação dos alunos pelo valor das cartas">
     {% for student in students %}
       <article class="ranking-row{% if forloop.counter <= 3 %} ranking-podium{% endif %}">
         <span class="ranking-position" aria-label="{{ forloop.counter }}º lugar">{{ forloop.counter }}</span>
         <span class="ranking-avatar avatar-sprite avatar-sprite-{{ student.avatar }}" aria-hidden="true"></span>
         <strong class="ranking-name">{{ student.user.username }}</strong>
-        <span class="ranking-points"><strong>{{ student.total_points }}</strong> pontos</span>
+        <span class="ranking-points">
+          <svg class="coin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M15.5 8.5c-.7-.6-1.6-.9-2.7-.9-1.5 0-2.5.7-2.5 1.8 0 2.8 5.4 1.1 5.4 4 0 1.2-1.1 2-2.8 2-1.1 0-2.2-.4-3-1.1M12 5.7v12.6"></path>
+          </svg>
+          <strong>{{ student.collection_value }}</strong> moedas
+        </span>
       </article>
     {% empty %}
       <div class="panel empty-state"><p>Ainda não há alunos no ranking.</p></div>
