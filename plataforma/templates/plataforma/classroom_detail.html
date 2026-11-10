@@ -80,6 +80,11 @@
           <li>
             <span class="roster-avatar avatar-sprite avatar-sprite-{{ student.student.profile.avatar }}" aria-hidden="true"></span>
             <span class="roster-username">{{ student.student.username }}</span>
+            <a
+              class="button button-small roster-collection-link"
+              href="{% url 'student_classroom_collection' classroom.pk student.student.pk %}"
+              aria-label="Ver coleção de {{ student.student.username }}"
+            >Coleção</a>
           </li>
         {% empty %}
           <li class="roster-empty">Ainda não há alunos matriculados.</li>

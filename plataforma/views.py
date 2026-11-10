@@ -192,6 +192,33 @@ def classroom_detail(request, classroom_id):
     )
 
 
+@login_required
+@never_cache
+def student_classroom_collection(request, classroom_id, student_id):
+    classroom = classroom_for_user(request, classroom_id)
+    enrollment = get_object_or_404(
+        classroom.enrollments.select_related("student"),
+        student_id=student_id,
+        student__profile__role=Profile.Role.STUDENT,
+        student__is_active=True,
+        student__is_staff=False,
+    )
+    inventory = (
+        CardInstance.objects.filter(owner=enrollment.student)
+        .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
+        .select_related("definition")
+    )
+    return render(
+        request,
+        "plataforma/student_collection.html",
+        {
+            "classroom": classroom,
+            "student": enrollment.student,
+            "inventory": inventory,
+        },
+    )
+
+
 @teacher_required
 def create_activity(request, classroom_id):
     classroom = get_object_or_404(Classroom, pk=classroom_id, teacher=request.user, is_active=True)

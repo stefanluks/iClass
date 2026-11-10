@@ -146,9 +146,10 @@ input:focus, textarea:focus, select:focus { border-color: #968be8; box-shadow: 0
 .classroom-roster-heading h2 { margin: 0; font-size: 20px; }
 .classroom-roster-heading > span { display: grid; min-width: 28px; height: 28px; place-items: center; padding: 0 7px; border-radius: 999px; background: #f0effb; color: var(--violet-dark); font-size: 12px; font-weight: 700; }
 .roster-list { display: grid; gap: 5px; max-height: 65vh; margin: 0; padding: 13px 0 0; overflow-y: auto; list-style: none; }
-.roster-list li { display: flex; min-width: 0; align-items: center; gap: 11px; padding: 7px 3px; }
+.roster-list li { display: flex; min-width: 0; align-items: center; gap: 9px; padding: 7px 3px; }
 .roster-avatar { width: 36px; height: 36px; }
-.roster-username { overflow: hidden; color: var(--ink); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.roster-username { min-width: 0; flex: 1; overflow: hidden; color: var(--ink); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.roster-collection-link { flex: 0 0 auto; padding: 0 8px; font-size: 11px; }
 .roster-empty { color: var(--muted); font-size: 13px; line-height: 1.5; }
 .pack-opening-screen { position: fixed; z-index: 10000; inset: 0; display: grid; overflow: hidden; place-items: center; padding: 24px; background: radial-gradient(ellipse at 50% 48%, #273d67 0, #111a32 48%, #080c18 100%); color: #fff; isolation: isolate; }
 .pack-opening-screen::before { position: absolute; z-index: -1; inset: 0; background: radial-gradient(circle at 50% 52%, rgb(34 211 238 / 17%), transparent 31%), linear-gradient(transparent 96%, rgb(75 220 255 / 17%) 100%); background-size: auto, 100% 5px; content: ""; animation: pack-scan 5s linear infinite; }

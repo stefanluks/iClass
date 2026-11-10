@@ -1,0 +1,15 @@
+{% extends "plataforma/base.html" %}
+{% block title %}Coleção de {{ student.username }}{% endblock %}
+{% block content %}
+  <a class="back-link" href="{% url 'classroom_detail' classroom.pk %}">← Voltar para a turma</a>
+  <section class="welcome">
+    <div>
+      <div class="eyebrow">COLEÇÃO · {{ classroom.name }}</div>
+      <h1>{{ student.username }}</h1>
+      <p>Cartas conquistadas por este aluno.</p>
+    </div>
+  </section>
+  <section id="colecao">
+    {% include "plataforma/partials/collection_cards.html" with empty_message="Este aluno ainda não tem cartas na coleção." %}
+  </section>
+{% endblock %}

@@ -17,6 +17,11 @@ urlpatterns = [
     path("conta/sair/", auth_views.LogoutView.as_view(), name="logout"),
     path("turmas/criar/", views.create_classroom, name="create_classroom"),
     path("turmas/entrar/", views.join_classroom, name="join_classroom"),
+    path(
+        "turmas/<int:classroom_id>/alunos/<int:student_id>/colecao/",
+        views.student_classroom_collection,
+        name="student_classroom_collection",
+    ),
     path("turmas/<int:classroom_id>/", views.classroom_detail, name="classroom_detail"),
     path(
         "turmas/<int:classroom_id>/atividades/criar/",

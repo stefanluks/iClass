@@ -1,0 +1,21 @@
+{% load static %}
+<div class="card-grid">
+  {% for card in inventory %}
+    <article class="collectible{% if card.definition.image %} collectible-with-art{% endif %}" style="--card-color: {{ card.color }}">
+      {% if card.definition.image %}
+        <img
+          class="card-art"
+          src="{% static card.definition.image %}"
+          alt="{{ card.definition.name }} — raridade {{ card.definition.rarity }}. {{ card.definition.description }}"
+          loading="lazy"
+        >
+      {% else %}
+        <span class="rarity-badge">RARIDADE {{ card.definition.rarity }}</span>
+        <h3>{{ card.definition.name }}</h3>
+        <p>{{ card.definition.description }}</p>
+      {% endif %}
+    </article>
+  {% empty %}
+    <div class="panel empty-state"><p>{{ empty_message }}</p></div>
+  {% endfor %}
+</div>
