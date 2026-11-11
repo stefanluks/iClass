@@ -6,120 +6,120 @@
     <div>
       <div class="eyebrow">SUAS CARTAS</div>
       <h1>Coleção</h1>
-      <p>Abra pacotes com seus pontos, veja suas cartas e compartilhe uma com seus colegas.</p>
+      <p>Abra pacotes usando pontos e veja as cartas que você reuniu.</p>
+    </div>
+    <div class="wallet-stats">
+      <div class="stat"><strong>{{ points }}</strong><span>pontos disponíveis</span></div>
+      <div class="stat"><strong>{{ user.profile.coins }}</strong><span>moedas</span></div>
     </div>
     {% if inventory %}
       <button class="button" type="button" id="open-gift-modal">Dar carta de presente</button>
+    {% endif %}
+    {% if sellable_card_count %}
+      <button class="button button-gold" type="button" id="open-sell-all-modal">Vender tudo</button>
     {% endif %}
   </section>
 
   <section class="pack-panel panel" aria-labelledby="pack-title">
     <div>
-      <div class="eyebrow">PACOTES DE CARTAS</div>
-      <h2 id="pack-title">Pronto para descobrir sua próxima carta?</h2>
-      <p>Sua carteira tem <strong>{{ points }}</strong> ponto{{ points|pluralize }}. Cada pacote custa 1 ponto.</p>
+      <div class="eyebrow">PACOTES</div>
+      <h2 id="pack-title">Descubra novas cartas</h2>
+      <p>Escolha um pacote para revelar as cartas de uma vez.</p>
     </div>
-    <form action="{% url 'spin' %}" method="post">
-      {% csrf_token %}
-      <button class="button button-gold" type="submit" {% if points < 1 %}disabled{% endif %}>
-        Abrir pacote
-      </button>
-    </form>
+    <div class="pack-shop-options">
+      {% for option in pack_options %}
+        <form action="{% url 'purchase_pack' %}" method="post">
+          {% csrf_token %}
+          <input type="hidden" name="pack_size" value="{{ option.size }}">
+          <button class="button button-gold pack-shop-button" type="submit" {% if not option.can_afford %}disabled{% endif %}>
+            <strong>{% if option.size == 1 %}1 carta{% else %}{{ option.size }} cartas{% endif %}</strong>
+            <span>{{ option.price }} {% if option.price == 1 %}ponto{% else %}pontos{% endif %}</span>
+          </button>
+        </form>
+      {% endfor %}
+    </div>
   </section>
 
-  {% if opened_spin %}
-    <section class="pack-reveal-screen" role="dialog" aria-modal="true" aria-labelledby="pack-reveal-title">
-      <div class="pack-reveal-rays" aria-hidden="true"></div>
-      <div class="pack-reveal-sparks" id="pack-reveal-sparks" aria-hidden="true"></div>
-      <div class="pack-reveal-whiteout" aria-hidden="true"></div>
-      <div class="pack-reveal-shards" id="pack-reveal-shards" aria-hidden="true"></div>
-
-      <div class="pack-reveal-display">
-        <div class="pack-reveal-package" aria-hidden="true">
-          <img src="{% static 'cartas/pacote.png' %}" alt="">
-          <span class="pack-reveal-package-light"></span>
-        </div>
-
-        <article class="pack-reveal-card" style="--card-color: {{ opened_spin.card.color }}">
-          {% if opened_spin.card.definition.image %}
-            <h2 class="visually-hidden" id="pack-reveal-title">{{ opened_spin.card.definition.name }}</h2>
-            <img
-              class="pack-reveal-card-art"
-              src="{% static opened_spin.card.definition.image %}"
-              alt="{{ opened_spin.card.definition.name }} — raridade {{ opened_spin.card.definition.rarity }}. {{ opened_spin.card.definition.description }}"
-            >
-          {% else %}
-            <div class="pack-reveal-card-fallback">
-              <span class="rarity-badge">RARIDADE {{ opened_spin.card.definition.rarity }}</span>
-              <h2 id="pack-reveal-title">{{ opened_spin.card.definition.name }}</h2>
-              <p>{{ opened_spin.card.definition.description }}</p>
-            </div>
-          {% endif %}
-        </article>
-
-        <form class="pack-reveal-continue" action="{% url 'finish_spin' opened_spin.pk %}" method="post">
-          {% csrf_token %}
-          <button class="button" type="submit">Minha Coleção</button>
-        </form>
-      </div>
-
-      <form class="visually-hidden" id="pack-reveal-abandon" action="{% url 'abandon_spin' opened_spin.pk %}" method="post">
-        {% csrf_token %}
-        <button type="submit" tabindex="-1">Abandonar abertura</button>
-      </form>
-
-      <script>
-        (() => {
-          const sparkField = document.getElementById("pack-reveal-sparks");
-          const shardsField = document.getElementById("pack-reveal-shards");
-          const abandonForm = document.getElementById("pack-reveal-abandon");
-          const continueForm = document.querySelector(".pack-reveal-continue");
-          let isFinishing = false;
-
-          for (let index = 0; index < 72; index += 1) {
-            const spark = document.createElement("i");
-            spark.style.setProperty("--x", `${Math.random() * 100}%`);
-            spark.style.setProperty("--y", `${Math.random() * 100}%`);
-            spark.style.setProperty("--size", `${2 + Math.random() * 7}px`);
-            spark.style.setProperty("--hue", `${175 + Math.random() * 165}`);
-            spark.style.setProperty("--dx", `${(Math.random() - .5) * 420}px`);
-            spark.style.setProperty("--dy", `${-100 - Math.random() * 650}px`);
-            spark.style.setProperty("--delay", `${Math.random() * 1.8}s`);
-            sparkField.append(spark);
-          }
-
-          for (let index = 0; index < 48; index += 1) {
-            const shard = document.createElement("i");
-            shard.style.setProperty("--dx", `${(Math.random() - .5) * 900}px`);
-            shard.style.setProperty("--dy", `${(Math.random() - .5) * 900}px`);
-            shard.style.setProperty("--rotation", `${(Math.random() - .5) * 180}deg`);
-            shard.style.setProperty("--delay", `${1.55 + Math.random() * .15}s`);
-            shardsField.append(shard);
-          }
-
-          continueForm.addEventListener("submit", () => {
-            isFinishing = true;
-          });
-
-          window.addEventListener("pagehide", () => {
-            if (!isFinishing && navigator.sendBeacon) {
-              navigator.sendBeacon(abandonForm.action, new FormData(abandonForm));
-            }
-          });
-
-          window.addEventListener("pageshow", (event) => {
-            if (event.persisted) {
-              window.location.replace("{% url 'collection' %}");
-            }
-          });
-        })();
-      </script>
-    </section>
-  {% endif %}
+  {% include "plataforma/partials/pack_reveal.html" %}
 
   <section id="colecao">
-    {% include "plataforma/partials/collection_cards.html" with empty_message="Suas cartas aparecerão aqui depois que você abrir um pacote." %}
+    {% include "plataforma/partials/collection_cards.html" with empty_message="Suas cartas aparecerão aqui depois que você abrir um pacote." show_coin_value=True %}
   </section>
+
+  <dialog class="gift-modal sell-card-modal" id="sell-card-modal" aria-labelledby="sell-card-modal-title">
+    <div class="gift-modal-header">
+      <div>
+        <div class="eyebrow">CONFIRMAÇÃO DE VENDA</div>
+        <h2 id="sell-card-modal-title">Vender carta?</h2>
+      </div>
+      <button class="gift-modal-close" type="button" id="close-sell-card-modal" aria-label="Fechar">×</button>
+    </div>
+    <p id="sell-card-confirmation"></p>
+    <form id="sell-card-form" method="post">
+      {% csrf_token %}
+      <div class="gift-modal-actions">
+        <button class="button button-quiet" type="button" id="cancel-sell-card">Cancelar</button>
+        <button class="button button-gold" type="submit">Confirmar venda</button>
+      </div>
+    </form>
+  </dialog>
+  {% if sellable_card_count %}
+    <dialog class="gift-modal sell-card-modal" id="sell-all-modal" aria-labelledby="sell-all-modal-title">
+      <div class="gift-modal-header">
+        <div>
+          <div class="eyebrow">CONFIRMAÇÃO DE VENDA</div>
+          <h2 id="sell-all-modal-title">Vender todas as cartas?</h2>
+        </div>
+        <button class="gift-modal-close" type="button" id="close-sell-all-modal" aria-label="Fechar">×</button>
+      </div>
+      <p>Esta ação venderá {{ sellable_card_count }} cartas disponíveis. Não será possível recuperá-las. Deseja continuar?</p>
+      <form action="{% url 'sell_all_cards' %}" method="post">
+        {% csrf_token %}
+        <div class="gift-modal-actions">
+          <button class="button button-quiet" type="button" id="cancel-sell-all">Cancelar</button>
+          <button class="button button-gold" type="submit">Confirmar venda de todas</button>
+        </div>
+      </form>
+    </dialog>
+  {% endif %}
+  <script>
+    (() => {
+      const modal = document.getElementById("sell-card-modal");
+      const form = document.getElementById("sell-card-form");
+      const confirmation = document.getElementById("sell-card-confirmation");
+      const closeButtons = [
+        document.getElementById("close-sell-card-modal"),
+        document.getElementById("cancel-sell-card"),
+      ];
+      const sellAllModal = document.getElementById("sell-all-modal");
+      const sellAllButton = document.getElementById("open-sell-all-modal");
+
+      if (sellAllModal && sellAllButton) {
+        sellAllButton.addEventListener("click", () => sellAllModal.showModal());
+        [
+          document.getElementById("close-sell-all-modal"),
+          document.getElementById("cancel-sell-all"),
+        ].forEach((button) => button.addEventListener("click", () => sellAllModal.close()));
+        sellAllModal.addEventListener("click", (event) => {
+          if (event.target === sellAllModal) sellAllModal.close();
+        });
+      }
+
+      document.querySelectorAll(".collection-card-sell").forEach((button) => {
+        button.addEventListener("click", () => {
+          form.action = button.dataset.sellUrl;
+          confirmation.textContent =
+            `Deseja vender "${button.dataset.cardName}" por ${button.dataset.coinValue} moedas?`;
+          modal.showModal();
+        });
+      });
+
+      closeButtons.forEach((button) => button.addEventListener("click", () => modal.close()));
+      modal.addEventListener("click", (event) => {
+        if (event.target === modal) modal.close();
+      });
+    })();
+  </script>
 
   {% if inventory or gift_modal_open %}
     <dialog class="gift-modal" id="gift-modal" aria-labelledby="gift-modal-title">
@@ -166,7 +166,9 @@
         let debounceTimer;
         let currentRequest;
 
-        openButton.addEventListener("click", () => modal.showModal());
+        if (openButton) {
+          openButton.addEventListener("click", () => modal.showModal());
+        }
         closeButtons.forEach((button) => button.addEventListener("click", () => modal.close()));
         modal.addEventListener("click", (event) => {
           if (event.target === modal) modal.close();

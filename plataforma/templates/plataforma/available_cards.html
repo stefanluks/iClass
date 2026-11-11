@@ -13,7 +13,14 @@
     <div class="card-grid">
       {% for card in cards %}
         <article class="available-card{% if card.rarity == 'S+' %} available-card-rarity-s-plus{% else %} available-card-rarity-{{ card.rarity|lower }}{% endif %}" tabindex="0">
-          {% if card.image %}
+          {% if card.uploaded_image %}
+            <img
+              class="card-art"
+              src="{{ card.uploaded_image.url }}"
+              alt="{{ card.name }} — raridade {{ card.rarity }}"
+              loading="lazy"
+            >
+          {% elif card.image %}
             <img
               class="card-art"
               src="{% static card.image %}"

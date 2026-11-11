@@ -12,13 +12,18 @@ from .models import (
     CardGift,
     CardInstance,
     Enrollment,
+    PackPurchase,
     Profile,
+    ShopItem,
+    ShopItemPurchase,
     Spin,
     StudentSubmission,
     TradingOffer,
 )
 
 RARITY_WEIGHTS = {"C": 60, "B": 25, "A": 12, "S": 2, "S+": 1}
+CARD_COIN_VALUES = {"C": 10, "B": 20, "A": 50, "S": 100, "S+": 500}
+PACK_POINT_PRICES = {1: 1, 5: 3, 10: 8}
 COMMON_COLORS = ("#4f9d69", "#3787c5", "#9b59b6", "#d27a36", "#e05d73")
 User = get_user_model()
 
@@ -46,6 +51,7 @@ def approve_submission(*, submission_id, teacher, action, points_awarded, feedba
             submission.points_awarded = points_awarded
             Profile.objects.filter(user=submission.student).update(
                 points=F("points") + points_awarded,
+                coins=F("coins") + points_awarded,
                 total_points=F("total_points") + points_awarded,
             )
         elif action == "reject":
@@ -62,14 +68,8 @@ def approve_submission(*, submission_id, teacher, action, points_awarded, feedba
         return submission
 
 
-def _draw_definition():
-    definitions = list(
-        CardDefinition.objects.filter(
-            Q(created_by__isnull=True)
-            | Q(created_by__is_staff=True)
-            | Q(created_by__profile__role=Profile.Role.TEACHER)
-        )
-    )
+def _draw_definitions():
+    definitions = list(available_card_definitions())
     if not definitions:
         raise WorkflowError("Ainda não há cartas cadastradas para abrir um pacote.")
 
@@ -79,6 +79,19 @@ def _draw_definition():
     available_weights = {
         rarity: weight for rarity, weight in RARITY_WEIGHTS.items() if rarity in by_rarity
     }
+    return by_rarity, available_weights
+
+
+def available_card_definitions():
+    return CardDefinition.objects.filter(
+        Q(created_by__isnull=True)
+        | Q(created_by__is_staff=True)
+        | Q(created_by__profile__role=Profile.Role.TEACHER)
+    )
+
+
+def _draw_definition(draw_data):
+    by_rarity, available_weights = draw_data
     roll = secrets.randbelow(sum(available_weights.values()))
     for rarity, weight in available_weights.items():
         if roll < weight:
@@ -96,22 +109,61 @@ def _card_color(rarity):
 
 
 @transaction.atomic
-def draw_card(*, student):
-    definition = _draw_definition()
-    points_spent = Profile.objects.filter(
-        user=student,
-        role=Profile.Role.STUDENT,
-        points__gte=1,
-    ).update(points=F("points") - 1)
-    if not points_spent:
-        raise WorkflowError("Você precisa de pelo menos 1 ponto para abrir um pacote.")
-
-    card = CardInstance.objects.create(
-        definition=definition,
-        owner=student,
-        color=_card_color(definition.rarity),
+def purchase_pack(*, student, pack_size):
+    price = PACK_POINT_PRICES.get(pack_size)
+    if price is None:
+        raise WorkflowError("Selecione um pacote válido.")
+    draw_data = _draw_definitions()
+    profile = (
+        Profile.objects.select_for_update()
+        .filter(user=student, role=Profile.Role.STUDENT)
+        .first()
     )
-    return Spin.objects.create(student=student, card=card)
+    if profile is None:
+        raise PermissionDenied
+    if profile.points < price:
+        raise WorkflowError("Você não tem pontos suficientes para este pacote.")
+
+    profile.points -= price
+    profile.save(update_fields=("points",))
+    pack = PackPurchase.objects.create(
+        student=student,
+        pack_size=pack_size,
+        points_spent=price,
+    )
+    for _ in range(pack_size):
+        definition = _draw_definition(draw_data)
+        card = CardInstance.objects.create(
+            definition=definition,
+            owner=student,
+            color=_card_color(definition.rarity),
+        )
+        Spin.objects.create(student=student, card=card, pack_purchase=pack)
+    return pack
+
+
+@transaction.atomic
+def purchase_shop_item(*, student, item_id):
+    item = ShopItem.objects.select_for_update().filter(pk=item_id, is_active=True).first()
+    if item is None:
+        raise WorkflowError("Este item não está disponível na loja.")
+    profile = (
+        Profile.objects.select_for_update()
+        .filter(user=student, role=Profile.Role.STUDENT)
+        .first()
+    )
+    if profile is None:
+        raise PermissionDenied
+    if profile.coins < item.price:
+        raise WorkflowError("Você não tem moedas suficientes para este item.")
+
+    profile.coins -= item.price
+    profile.save(update_fields=("coins",))
+    return ShopItemPurchase.objects.create(
+        item=item,
+        student=student,
+        coins_spent=item.price,
+    )
 
 
 def _forfeit_spin(spin):
@@ -123,65 +175,95 @@ def _forfeit_spin(spin):
 
 
 @transaction.atomic
-def start_spin_reveal(*, student, spin_id):
-    spin = (
-        Spin.objects.select_for_update()
-        .select_related("card__definition")
-        .filter(pk=spin_id, student=student)
+def start_pack_reveal(*, student, pack_id):
+    pack = (
+        PackPurchase.objects.select_for_update()
+        .filter(pk=pack_id, student=student)
         .first()
     )
-    if spin is None:
+    if pack is None:
         return None, False
-    if spin.status == Spin.Status.PENDING:
-        spin.status = Spin.Status.OPENING
-        spin.save(update_fields=("status",))
-        return spin, False
-    if spin.status == Spin.Status.OPENING:
-        _forfeit_spin(spin)
+    if pack.status == PackPurchase.Status.PENDING:
+        spins = list(
+            pack.spins.select_for_update().select_related("card__definition").all()
+        )
+        if len(spins) != pack.pack_size or any(spin.card_id is None for spin in spins):
+            _forfeit_pack(pack, spins)
+            return None, True
+        pack.status = PackPurchase.Status.OPENING
+        pack.save(update_fields=("status",))
+        pack.spins.update(status=Spin.Status.OPENING)
+        return pack, False
+    if pack.status == PackPurchase.Status.OPENING:
+        _forfeit_pack(
+            pack,
+            list(pack.spins.select_for_update().select_related("card").all()),
+        )
         return None, True
-    if spin.status == Spin.Status.FORFEITED:
-        return None, False
     return None, False
 
 
 @transaction.atomic
-def claim_spin(*, student, spin_id):
-    spin = (
-        Spin.objects.select_for_update()
-        .filter(pk=spin_id, student=student, status=Spin.Status.OPENING)
+def claim_pack(*, student, pack_id):
+    pack = (
+        PackPurchase.objects.select_for_update()
+        .filter(pk=pack_id, student=student, status=PackPurchase.Status.OPENING)
         .first()
     )
-    if spin is None or spin.card_id is None:
+    if pack is None:
         return False
-    spin.status = Spin.Status.CLAIMED
-    spin.save(update_fields=("status",))
+    spins = list(pack.spins.select_for_update().all())
+    if len(spins) != pack.pack_size or any(
+        spin.status != Spin.Status.OPENING or spin.card_id is None for spin in spins
+    ):
+        return False
+    pack.spins.update(status=Spin.Status.CLAIMED)
+    pack.status = PackPurchase.Status.CLAIMED
+    pack.save(update_fields=("status",))
     return True
 
 
 @transaction.atomic
-def forfeit_spin(*, student, spin_id):
-    spin = (
-        Spin.objects.select_for_update()
+def abandon_pack(*, student, pack_id):
+    pack = (
+        PackPurchase.objects.select_for_update()
         .filter(
-            pk=spin_id,
+            pk=pack_id,
             student=student,
-            status__in=(Spin.Status.PENDING, Spin.Status.OPENING),
+            status__in=(PackPurchase.Status.PENDING, PackPurchase.Status.OPENING),
         )
         .first()
     )
-    if spin is None:
+    if pack is None:
         return False
-    _forfeit_spin(spin)
+    _forfeit_pack(pack, list(pack.spins.select_for_update().select_related("card").all()))
     return True
+
+
+def _forfeit_pack(pack, spins):
+    for spin in spins:
+        _forfeit_spin(spin)
+    pack.status = PackPurchase.Status.FORFEITED
+    pack.save(update_fields=("status",))
 
 
 @transaction.atomic
 def forfeit_unresolved_spins(*, student):
-    spins = Spin.objects.select_for_update().filter(
+    packs = PackPurchase.objects.select_for_update().filter(
         student=student,
-        status__in=(Spin.Status.PENDING, Spin.Status.OPENING),
+        status__in=(PackPurchase.Status.PENDING, PackPurchase.Status.OPENING),
     )
     count = 0
+    for pack in packs:
+        spins = list(pack.spins.select_for_update().select_related("card").all())
+        _forfeit_pack(pack, spins)
+        count += len(spins)
+
+    spins = Spin.objects.select_for_update().filter(
+        student=student,
+        pack_purchase__isnull=True,
+        status__in=(Spin.Status.PENDING, Spin.Status.OPENING),
+    )
     for spin in spins:
         _forfeit_spin(spin)
         count += 1
@@ -189,11 +271,72 @@ def forfeit_unresolved_spins(*, student):
 
 
 @transaction.atomic
+def sell_card(*, student, card_id):
+    card = (
+        CardInstance.objects.select_for_update()
+        .select_related("definition")
+        .filter(pk=card_id, owner=student, is_sold=False)
+        .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
+        .first()
+    )
+    if card is None:
+        raise WorkflowError("Esta carta não está disponível para venda.")
+    if not Profile.objects.filter(user=student, role=Profile.Role.STUDENT).exists():
+        raise PermissionDenied
+
+    pending_trade = TradingOffer.objects.filter(status=TradingOffer.Status.PENDING).filter(
+        Q(offered_card=card) | Q(requested_card=card)
+    )
+    if pending_trade.exists():
+        raise WorkflowError("Não é possível vender uma carta reservada em uma troca.")
+
+    coin_value = CARD_COIN_VALUES.get(card.definition.rarity)
+    if coin_value is None:
+        raise WorkflowError("Não foi possível determinar o valor desta carta.")
+    profile = Profile.objects.select_for_update().get(user=student)
+    profile.coins += coin_value
+    profile.save(update_fields=("coins",))
+    card.is_sold = True
+    card.save(update_fields=("is_sold",))
+    return coin_value
+
+
+@transaction.atomic
+def sell_all_cards(*, student):
+    cards = list(
+        CardInstance.objects.select_for_update()
+        .select_related("definition")
+        .filter(owner=student, is_sold=False)
+        .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
+        .exclude(offers_made__status=TradingOffer.Status.PENDING)
+        .exclude(offers_requested__status=TradingOffer.Status.PENDING)
+        .distinct()
+    )
+    if not cards:
+        raise WorkflowError("Você não tem cartas disponíveis para vender.")
+    if not Profile.objects.filter(user=student, role=Profile.Role.STUDENT).exists():
+        raise PermissionDenied
+    profile = Profile.objects.select_for_update().get(user=student)
+
+    coin_value = 0
+    for card in cards:
+        value = CARD_COIN_VALUES.get(card.definition.rarity)
+        if value is None:
+            raise WorkflowError("Não foi possível determinar o valor de uma das cartas.")
+        coin_value += value
+
+    profile.coins += coin_value
+    profile.save(update_fields=("coins",))
+    CardInstance.objects.filter(pk__in=[card.pk for card in cards]).update(is_sold=True)
+    return len(cards), coin_value
+
+
+@transaction.atomic
 def send_card_gift(*, sender, card_id, recipient_username):
     card = (
         CardInstance.objects.select_for_update()
         .select_related("owner", "definition")
-        .filter(pk=card_id)
+        .filter(pk=card_id, is_sold=False)
         .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
         .first()
     )

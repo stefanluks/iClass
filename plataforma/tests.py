@@ -10,7 +10,10 @@ from .models import (
     CardInstance,
     Classroom,
     Enrollment,
+    PackPurchase,
     Profile,
+    ShopItem,
+    ShopItemPurchase,
     Spin,
     StudentSubmission,
     TradingOffer,
@@ -48,14 +51,14 @@ class PlatformSecurityTests(TestCase):
                 "password1": "Strong-test-password-2026",
                 "password2": "Strong-test-password-2026",
                 "role": Profile.Role.TEACHER,
-                "points": 100000,
+                "coins": 100000,
             },
         )
 
         self.assertEqual(response.status_code, 302)
         created = User.objects.get(username="newstudent")
         self.assertEqual(created.profile.role, Profile.Role.STUDENT)
-        self.assertEqual(created.profile.points, 0)
+        self.assertEqual(created.profile.coins, 0)
 
     def test_signup_rejects_post_without_csrf_token(self):
         client = Client(enforce_csrf_checks=True)
@@ -74,13 +77,38 @@ class PlatformSecurityTests(TestCase):
             reverse("create_card"),
             {"name": "Carta forjada", "description": "Não autorizada.", "rarity": "S+"},
         )
+        item_count = ShopItem.objects.count()
+        item_response = self.client.post(
+            reverse("create_shop_item"),
+            {"name": "Brinde forjado", "description": "Não autorizado.", "price": 1},
+        )
 
         self.assertEqual(classroom_response.status_code, 403)
         self.assertEqual(card_response.status_code, 403)
+        self.assertEqual(item_response.status_code, 403)
         self.assertEqual(Classroom.objects.count(), classroom_count)
         self.assertEqual(CardDefinition.objects.count(), card_count)
+        self.assertEqual(ShopItem.objects.count(), item_count)
 
-    def test_ranking_uses_collection_card_values_and_ignores_unclaimed_cards(self):
+    def test_teacher_can_create_a_shop_item(self):
+        self.client.force_login(self.teacher)
+
+        response = self.client.post(
+            reverse("create_shop_item"),
+            {
+                "name": "Bombom artesanal",
+                "description": "Um brinde para a turma.",
+                "price": 100,
+                "is_active": "on",
+            },
+        )
+
+        self.assertRedirects(response, reverse("home"))
+        item = ShopItem.objects.get(name="Bombom artesanal")
+        self.assertEqual(item.created_by, self.teacher)
+        self.assertTrue(item.is_active)
+
+    def test_ranking_uses_accumulated_points_not_card_values(self):
         definitions = {
             rarity: CardDefinition.objects.create(
                 created_by=self.teacher,
@@ -104,10 +132,12 @@ class PlatformSecurityTests(TestCase):
         Spin.objects.create(student=self.student, card=pending_card)
 
         self.client.force_login(self.student)
+        self.student.profile.total_points = 42
+        self.student.profile.save(update_fields=("total_points",))
         response = self.client.get(reverse("ranking"))
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["students"][0].collection_value, 680)
+        self.assertEqual(response.context["students"][0].total_points, 42)
 
     def test_student_can_join_a_class_with_its_code(self):
         joining_student = self.make_user("joiningstudent")
@@ -183,7 +213,7 @@ class PlatformSecurityTests(TestCase):
         self.assertEqual(submission.student, self.student)
         self.assertEqual(submission.status, StudentSubmission.Status.PENDING)
         self.assertEqual(submission.points_awarded, 0)
-        self.assertEqual(self.student.profile.points, 0)
+        self.assertEqual(self.student.profile.coins, 0)
 
     def test_student_can_submit_only_once(self):
         self.client.force_login(self.student)
@@ -223,7 +253,7 @@ class PlatformSecurityTests(TestCase):
         submission.refresh_from_db()
         self.student.profile.refresh_from_db()
         self.assertEqual(submission.status, StudentSubmission.Status.PENDING)
-        self.assertEqual(self.student.profile.points, 0)
+        self.assertEqual(self.student.profile.coins, 0)
 
     def test_other_teacher_cannot_grade_submission(self):
         other_teacher = self.make_user("otherteacher")
@@ -258,7 +288,7 @@ class PlatformSecurityTests(TestCase):
         submission.refresh_from_db()
         self.student.profile.refresh_from_db()
         self.assertEqual(submission.status, StudentSubmission.Status.PENDING)
-        self.assertEqual(self.student.profile.points, 0)
+        self.assertEqual(self.student.profile.coins, 0)
 
     def test_submission_approval_awards_points_once(self):
         submission = StudentSubmission.objects.create(
@@ -278,6 +308,8 @@ class PlatformSecurityTests(TestCase):
         self.assertEqual(submission.status, StudentSubmission.Status.APPROVED)
         self.assertEqual(submission.points_awarded, 8)
         self.assertEqual(self.student.profile.points, 8)
+        self.assertEqual(self.student.profile.coins, 8)
+        self.assertEqual(self.student.profile.total_points, 8)
 
     def test_rejection_ignores_forged_award(self):
         submission = StudentSubmission.objects.create(
@@ -294,7 +326,7 @@ class PlatformSecurityTests(TestCase):
         self.student.profile.refresh_from_db()
         self.assertEqual(submission.status, StudentSubmission.Status.REJECTED)
         self.assertEqual(submission.points_awarded, 0)
-        self.assertEqual(self.student.profile.points, 0)
+        self.assertEqual(self.student.profile.coins, 0)
 
     def test_opening_packages_ignores_client_card_and_color_and_spends_points(self):
         definition = CardDefinition.objects.create(
@@ -310,10 +342,16 @@ class PlatformSecurityTests(TestCase):
             rarity=CardDefinition.Rarity.S_PLUS,
         )
         self.student.profile.points = 2
-        self.student.profile.save(update_fields=("points",))
+        self.student.profile.coins = 200
+        self.student.profile.save(update_fields=("points", "coins"))
         self.client.force_login(self.student)
-        url = reverse("spin")
-        payload = {"definition_id": forged_definition.pk, "color": "#000000", "rarity": "S+"}
+        url = reverse("purchase_pack")
+        payload = {
+            "pack_size": 1,
+            "definition_id": forged_definition.pk,
+            "color": "#000000",
+            "rarity": "S+",
+        }
 
         first_response = self.client.post(url, payload)
         second_response = self.client.post(url, payload)
@@ -323,6 +361,8 @@ class PlatformSecurityTests(TestCase):
         spins = Spin.objects.filter(student=self.student).select_related("card__definition")
         self.assertEqual(spins.count(), 2)
         self.assertTrue(all(spin.release is None for spin in spins))
+        self.assertEqual(PackPurchase.objects.filter(student=self.student).count(), 2)
+        self.assertTrue(all(spin.pack_purchase_id is not None for spin in spins))
         self.assertTrue(all(spin.card.definition == definition for spin in spins))
         self.assertTrue(
             all(
@@ -333,6 +373,7 @@ class PlatformSecurityTests(TestCase):
         )
         self.student.profile.refresh_from_db()
         self.assertEqual(self.student.profile.points, 0)
+        self.assertEqual(self.student.profile.coins, 200)
         self.assertEqual(CardInstance.objects.filter(owner=self.student).count(), 2)
 
     def test_spin_enforces_silver_and_gold_colors(self):
@@ -351,12 +392,16 @@ class PlatformSecurityTests(TestCase):
                 self.student.profile.points = 1
                 self.student.profile.save(update_fields=("points",))
                 self.client.force_login(self.student)
-                self.client.post(reverse("spin"), {"color": "#000000"})
-                card = CardInstance.objects.get(owner=self.student)
-                self.assertEqual(card.definition, definition)
-                self.assertEqual(card.color, expected_color)
-                Spin.objects.filter(card=card).delete()
-                card.delete()
+                self.client.post(
+                    reverse("purchase_pack"),
+                    {"pack_size": 1, "color": "#000000"},
+                )
+                cards = CardInstance.objects.filter(owner=self.student)
+                self.assertEqual(cards.count(), 1)
+                self.assertTrue(all(card.definition == definition for card in cards))
+                self.assertTrue(all(card.color == expected_color for card in cards))
+                Spin.objects.filter(card__in=cards).delete()
+                cards.delete()
 
     def test_student_can_open_a_package_without_class_enrollment(self):
         outsider = self.make_user("outsider")
@@ -370,11 +415,11 @@ class PlatformSecurityTests(TestCase):
         )
         self.client.force_login(outsider)
 
-        response = self.client.post(reverse("spin"))
+        response = self.client.post(reverse("purchase_pack"), {"pack_size": 1})
 
         self.assertEqual(response.status_code, 302)
-        spin = Spin.objects.get(student=outsider)
-        self.assertIsNone(spin.release)
+        self.assertEqual(Spin.objects.filter(student=outsider).count(), 1)
+        self.assertTrue(PackPurchase.objects.filter(student=outsider, pack_size=1).exists())
         outsider.profile.refresh_from_db()
         self.assertEqual(outsider.profile.points, 0)
 
@@ -387,11 +432,211 @@ class PlatformSecurityTests(TestCase):
         )
         self.client.force_login(self.student)
 
-        response = self.client.post(reverse("spin"))
+        response = self.client.post(reverse("purchase_pack"), {"pack_size": 1})
 
         self.assertRedirects(response, reverse("collection"))
         self.assertFalse(Spin.objects.exists())
         self.assertEqual(CardInstance.objects.filter(owner=self.student).count(), 0)
+
+    def test_collection_purchases_and_claims_all_supported_pack_sizes(self):
+        CardDefinition.objects.create(
+            created_by=self.teacher,
+            name="Carta do pacote",
+            description="Carta disponível na loja.",
+            rarity=CardDefinition.Rarity.C,
+        )
+        self.client.force_login(self.student)
+        for pack_size, price in ((1, 1), (5, 3), (10, 8)):
+            with self.subTest(pack_size=pack_size):
+                self.student.profile.points = price
+                self.student.profile.save(update_fields=("points",))
+                response = self.client.post(
+                    reverse("purchase_pack"),
+                    {"pack_size": pack_size},
+                )
+                pack = PackPurchase.objects.latest("pk")
+                self.assertEqual(pack.pack_size, pack_size)
+                self.assertEqual(pack.points_spent, price)
+                self.assertEqual(pack.spins.count(), pack_size)
+                self.assertRedirects(
+                    response,
+                    f"{reverse('collection')}?opened_pack={pack.pk}",
+                )
+                self.student.profile.refresh_from_db()
+                self.assertEqual(self.student.profile.points, 0)
+
+                reveal = self.client.get(response.url)
+                self.assertEqual(reveal.status_code, 200)
+                self.assertEqual(reveal.context["opened_pack"].spins.count(), pack_size)
+                self.assertEqual(
+                    self.client.post(reverse("finish_pack", args=(pack.pk,))).status_code,
+                    302,
+                )
+                pack.refresh_from_db()
+                self.assertEqual(pack.status, PackPurchase.Status.CLAIMED)
+                self.assertEqual(
+                    pack.spins.filter(status=Spin.Status.CLAIMED).count(),
+                    pack_size,
+                )
+
+    def test_collection_offers_pack_purchases_and_card_sales(self):
+        definition = CardDefinition.objects.create(
+            created_by=self.teacher,
+            name="Carta do aluno",
+            description="Na coleção.",
+            rarity=CardDefinition.Rarity.C,
+        )
+        CardInstance.objects.create(
+            definition=definition,
+            owner=self.student,
+            color="#4f9d69",
+        )
+        self.client.force_login(self.student)
+
+        collection_response = self.client.get(reverse("collection"))
+        shop_response = self.client.get(reverse("shop"))
+
+        self.assertContains(collection_response, "Carta do aluno")
+        self.assertContains(collection_response, ">10</strong> moedas")
+        self.assertContains(collection_response, ">Vender</button>")
+        self.assertContains(collection_response, "sell-card-modal")
+        self.assertContains(collection_response, "1 carta")
+        self.assertNotContains(collection_response, "Vender cartas")
+        self.assertNotContains(shop_response, "Vender por")
+        self.assertNotContains(shop_response, "1 carta")
+        self.assertContains(shop_response, "Itens disponíveis")
+
+    def test_student_can_sell_a_card_once_for_its_rarity_value(self):
+        definition = CardDefinition.objects.create(
+            created_by=self.teacher,
+            name="Carta classe A",
+            description="Vale cinquenta moedas.",
+            rarity=CardDefinition.Rarity.A,
+        )
+        card = CardInstance.objects.create(
+            definition=definition,
+            owner=self.student,
+            color="#8655c8",
+        )
+        self.client.force_login(self.student)
+
+        first_response = self.client.post(reverse("sell_card", args=(card.pk,)))
+        second_response = self.client.post(reverse("sell_card", args=(card.pk,)))
+
+        self.assertRedirects(first_response, reverse("collection"))
+        self.assertRedirects(second_response, reverse("collection"))
+        card.refresh_from_db()
+        self.student.profile.refresh_from_db()
+        self.assertTrue(card.is_sold)
+        self.assertEqual(self.student.profile.coins, 50)
+        self.assertFalse(
+            CardInstance.objects.filter(
+                pk=card.pk,
+                owner=self.student,
+                is_sold=False,
+            ).exists()
+        )
+
+    def test_student_can_confirm_sale_of_all_available_cards(self):
+        definitions = [
+            CardDefinition.objects.create(
+                created_by=self.teacher,
+                name=f"Carta {rarity}",
+                description="Venda em lote.",
+                rarity=rarity,
+            )
+            for rarity in (CardDefinition.Rarity.C, CardDefinition.Rarity.A)
+        ]
+        cards = [
+            CardInstance.objects.create(
+                definition=definition,
+                owner=self.student,
+                color="#4f9d69",
+            )
+            for definition in definitions
+        ]
+        classmate = self.make_user("bulkclassmate")
+        reserved_card = CardInstance.objects.create(
+            definition=definitions[0],
+            owner=self.student,
+            color="#4f9d69",
+        )
+        requested_card = CardInstance.objects.create(
+            definition=definitions[0],
+            owner=classmate,
+            color="#4f9d69",
+        )
+        TradingOffer.objects.create(
+            sender=self.student,
+            recipient=classmate,
+            offered_card=reserved_card,
+            requested_card=requested_card,
+        )
+        self.client.force_login(self.student)
+
+        collection_response = self.client.get(reverse("collection"))
+        response = self.client.post(reverse("sell_all_cards"))
+
+        self.assertContains(collection_response, "Vender tudo")
+        self.assertContains(collection_response, "2 cartas disponíveis")
+        self.assertRedirects(response, reverse("collection"))
+        self.student.profile.refresh_from_db()
+        self.assertEqual(self.student.profile.coins, 60)
+        for card in cards:
+            card.refresh_from_db()
+            self.assertTrue(card.is_sold)
+        reserved_card.refresh_from_db()
+        self.assertFalse(reserved_card.is_sold)
+
+    def test_shop_item_purchase_spends_coins_and_records_the_purchase(self):
+        item = ShopItem.objects.create(
+            name="Bombom de teste",
+            description="Um brinde.",
+            price=100,
+            created_by=self.teacher,
+        )
+        self.student.profile.coins = 100
+        self.student.profile.save(update_fields=("coins",))
+        self.client.force_login(self.student)
+
+        response = self.client.post(reverse("buy_shop_item", args=(item.pk,)))
+
+        self.assertRedirects(response, reverse("shop"))
+        purchase = ShopItemPurchase.objects.get(student=self.student, item=item)
+        self.assertEqual(purchase.coins_spent, 100)
+        self.student.profile.refresh_from_db()
+        self.assertEqual(self.student.profile.coins, 0)
+
+    def test_student_cannot_sell_a_card_reserved_for_a_pending_trade(self):
+        classmate = self.make_user("reservedclassmate")
+        Enrollment.objects.create(classroom=self.classroom, student=classmate)
+        definition = CardDefinition.objects.create(
+            created_by=self.teacher,
+            name="Carta reservada",
+            description="Está em uma troca.",
+            rarity=CardDefinition.Rarity.B,
+        )
+        offered = CardInstance.objects.create(
+            definition=definition, owner=self.student, color="#3787c5"
+        )
+        requested = CardInstance.objects.create(
+            definition=definition, owner=classmate, color="#3787c5"
+        )
+        TradingOffer.objects.create(
+            sender=self.student,
+            recipient=classmate,
+            offered_card=offered,
+            requested_card=requested,
+        )
+        self.client.force_login(self.student)
+
+        response = self.client.post(reverse("sell_card", args=(offered.pk,)))
+
+        self.assertRedirects(response, reverse("collection"))
+        offered.refresh_from_db()
+        self.student.profile.refresh_from_db()
+        self.assertFalse(offered.is_sold)
+        self.assertEqual(self.student.profile.coins, 0)
 
     def test_student_can_gift_a_card_to_a_classmate(self):
         classmate = self.make_user("classmate")

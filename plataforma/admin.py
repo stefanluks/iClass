@@ -10,6 +10,8 @@ from .models import (
     Classroom,
     Enrollment,
     Profile,
+    ShopItem,
+    ShopItemPurchase,
     Spin,
     StudentSubmission,
     TradingOffer,
@@ -22,7 +24,7 @@ class ProfileInline(admin.StackedInline):
     model = Profile
     can_delete = False
     extra = 0
-    readonly_fields = ("points", "total_points")
+    readonly_fields = ("points", "coins", "total_points")
 
 
 admin.site.unregister(User)
@@ -62,7 +64,7 @@ class StudentSubmissionAdmin(admin.ModelAdmin):
 
 @admin.register(CardDefinition)
 class CardDefinitionAdmin(admin.ModelAdmin):
-    list_display = ("name", "rarity", "image", "created_by", "created_at")
+    list_display = ("name", "rarity", "uploaded_image", "created_by", "created_at")
     list_filter = ("rarity",)
     search_fields = ("name", "description")
 
@@ -78,6 +80,20 @@ class CardGiftAdmin(admin.ModelAdmin):
     list_display = ("card", "sender", "recipient", "created_at")
     search_fields = ("card__definition__name", "sender__username", "recipient__username")
     readonly_fields = ("card", "sender", "recipient", "created_at")
+
+
+@admin.register(ShopItem)
+class ShopItemAdmin(admin.ModelAdmin):
+    list_display = ("name", "price", "is_active", "created_by", "created_at")
+    list_filter = ("is_active",)
+    search_fields = ("name", "description", "created_by__username")
+
+
+@admin.register(ShopItemPurchase)
+class ShopItemPurchaseAdmin(admin.ModelAdmin):
+    list_display = ("item", "student", "coins_spent", "created_at")
+    search_fields = ("item__name", "student__username")
+    readonly_fields = ("item", "student", "coins_spent", "created_at")
 
 
 @admin.register(Spin)

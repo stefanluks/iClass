@@ -21,6 +21,7 @@
       <div class="actions">
         <a class="button" href="{% url 'create_classroom' %}">+ Criar turma</a>
         <a class="button" href="{% url 'create_card' %}">+ Criar Carta</a>
+        <a class="button button-quiet" href="{% url 'create_shop_item' %}">+ Cadastrar item</a>
       </div>
     </section>
     <div class="section-heading"><h2>Suas turmas</h2></div>
@@ -56,7 +57,10 @@
         <h1>Olá, {{ user.username }}.</h1>
         <p>Participe das aulas, entregue atividades e monte sua coleção.</p>
       </div>
-      <div class="stat"><strong>{{ user.profile.points }}</strong><span>pontos na carteira</span></div>
+      <div class="wallet-stats">
+        <div class="stat"><strong>{{ user.profile.points }}</strong><span>pontos disponíveis</span></div>
+        <div class="stat"><strong>{{ user.profile.coins }}</strong><span>moedas na carteira</span></div>
+      </div>
     </section>
 
     <section>

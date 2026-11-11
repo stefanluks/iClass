@@ -1,0 +1,65 @@
+{% extends "plataforma/base.html" %}
+{% load static %}
+{% block title %}Loja{% endblock %}
+{% block content %}
+  <section class="welcome">
+    <div>
+      <div class="eyebrow">LOJA DE ITENS</div>
+      <h1>Loja</h1>
+      <p>Troque suas moedas por itens e brindes. Você tem {{ coins }} moedas.</p>
+    </div>
+    <div class="stat"><strong>{{ coins }}</strong><span>moedas disponíveis</span></div>
+  </section>
+
+  <section>
+    <div class="section-heading">
+      <div>
+        <div class="eyebrow">CATÁLOGO</div>
+        <h2>Itens disponíveis</h2>
+      </div>
+    </div>
+    <div class="shop-item-grid">
+      {% for item in items %}
+        <article class="shop-item-card panel">
+          {% if item.image %}
+            <img class="shop-item-image" src="{{ item.image.url }}" alt="{{ item.name }}" loading="lazy">
+          {% else %}
+            <div class="shop-item-image-placeholder" role="img" aria-label="Imagem não disponível para {{ item.name }}"></div>
+          {% endif %}
+          <div class="shop-item-details">
+            <h3>{{ item.name }}</h3>
+            <p>{{ item.description|default:"Combine a retirada deste item com seu professor." }}</p>
+            <strong class="shop-item-price">{{ item.price }} moedas</strong>
+            <form action="{% url 'buy_shop_item' item.pk %}" method="post">
+              {% csrf_token %}
+              <button class="button button-gold" type="submit" {% if coins < item.price %}disabled{% endif %}>
+                Comprar
+              </button>
+            </form>
+          </div>
+        </article>
+      {% empty %}
+        <div class="panel empty-state"><p>O professor ainda não cadastrou itens na loja.</p></div>
+      {% endfor %}
+    </div>
+  </section>
+
+  {% if purchases %}
+    <section>
+      <div class="section-heading">
+        <div>
+          <div class="eyebrow">SEUS PEDIDOS</div>
+          <h2>Itens comprados</h2>
+        </div>
+      </div>
+      <ul class="shop-purchase-list">
+        {% for purchase in purchases %}
+          <li>
+            <strong>{{ purchase.item.name }}</strong>
+            <span>{{ purchase.coins_spent }} moedas · {{ purchase.created_at|date:"d/m/Y" }}</span>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% endblock %}

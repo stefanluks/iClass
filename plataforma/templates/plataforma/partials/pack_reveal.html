@@ -1,0 +1,98 @@
+{% load static %}
+{% if opened_pack %}
+  <section class="pack-reveal-screen pack-reveal-size-{{ opened_pack.pack_size }}" role="dialog" aria-modal="true" aria-labelledby="pack-reveal-title">
+    <div class="pack-reveal-rays" aria-hidden="true"></div>
+    <div class="pack-reveal-sparks" id="pack-reveal-sparks" aria-hidden="true"></div>
+    <div class="pack-reveal-whiteout" aria-hidden="true"></div>
+    <div class="pack-reveal-shards" id="pack-reveal-shards" aria-hidden="true"></div>
+    <h2 class="visually-hidden" id="pack-reveal-title">Cartas do pacote</h2>
+
+    <div class="pack-reveal-display">
+      <div class="pack-reveal-package" aria-hidden="true">
+        <img src="{% static 'cartas/pacote.png' %}" alt="">
+        <span class="pack-reveal-package-light"></span>
+      </div>
+      <div class="pack-reveal-cards pack-reveal-cards-{{ opened_pack.pack_size }}" aria-label="{{ opened_pack.pack_size }} cartas reveladas">
+        {% for spin in opened_pack.spins.all %}
+          <article class="pack-reveal-card" style="--card-color: {{ spin.card.color }}">
+            {% if spin.card.definition.uploaded_image %}
+              <img
+                class="pack-reveal-card-art"
+                src="{{ spin.card.definition.uploaded_image.url }}"
+                alt="{{ spin.card.definition.name }} — raridade {{ spin.card.definition.rarity }}. {{ spin.card.definition.description }}"
+              >
+            {% elif spin.card.definition.image %}
+              <img
+                class="pack-reveal-card-art"
+                src="{% static spin.card.definition.image %}"
+                alt="{{ spin.card.definition.name }} — raridade {{ spin.card.definition.rarity }}. {{ spin.card.definition.description }}"
+              >
+            {% else %}
+              <div class="pack-reveal-card-fallback">
+                <span class="rarity-badge">RARIDADE {{ spin.card.definition.rarity }}</span>
+                <h3>{{ spin.card.definition.name }}</h3>
+                <p>{{ spin.card.definition.description }}</p>
+              </div>
+            {% endif %}
+          </article>
+        {% endfor %}
+      </div>
+      <form class="pack-reveal-continue" action="{% url 'finish_pack' opened_pack.pk %}" method="post">
+        {% csrf_token %}
+        <button class="button" type="submit">Adicionar à coleção</button>
+      </form>
+    </div>
+
+    <form class="visually-hidden" id="pack-reveal-abandon" action="{% url 'abandon_pack' opened_pack.pk %}" method="post">
+      {% csrf_token %}
+      <button type="submit" tabindex="-1">Abandonar abertura</button>
+    </form>
+
+    <script>
+      (() => {
+        const sparkField = document.getElementById("pack-reveal-sparks");
+        const shardsField = document.getElementById("pack-reveal-shards");
+        const abandonForm = document.getElementById("pack-reveal-abandon");
+        const continueForm = document.querySelector(".pack-reveal-continue");
+        let isFinishing = false;
+
+        for (let index = 0; index < 72; index += 1) {
+          const spark = document.createElement("i");
+          spark.style.setProperty("--x", `${Math.random() * 100}%`);
+          spark.style.setProperty("--y", `${Math.random() * 100}%`);
+          spark.style.setProperty("--size", `${2 + Math.random() * 7}px`);
+          spark.style.setProperty("--hue", `${175 + Math.random() * 165}`);
+          spark.style.setProperty("--dx", `${(Math.random() - .5) * 420}px`);
+          spark.style.setProperty("--dy", `${-100 - Math.random() * 650}px`);
+          spark.style.setProperty("--delay", `${Math.random() * 1.8}s`);
+          sparkField.append(spark);
+        }
+
+        for (let index = 0; index < 48; index += 1) {
+          const shard = document.createElement("i");
+          shard.style.setProperty("--dx", `${(Math.random() - .5) * 900}px`);
+          shard.style.setProperty("--dy", `${(Math.random() - .5) * 900}px`);
+          shard.style.setProperty("--rotation", `${(Math.random() - .5) * 180}deg`);
+          shard.style.setProperty("--delay", `${1.55 + Math.random() * .15}s`);
+          shardsField.append(shard);
+        }
+
+        continueForm.addEventListener("submit", () => {
+          isFinishing = true;
+        });
+
+        window.addEventListener("pagehide", () => {
+          if (!isFinishing && navigator.sendBeacon) {
+            navigator.sendBeacon(abandonForm.action, new FormData(abandonForm));
+          }
+        });
+
+        window.addEventListener("pageshow", (event) => {
+          if (event.persisted) {
+            window.location.replace("{% url 'collection' %}");
+          }
+        });
+      })();
+    </script>
+  </section>
+{% endif %}

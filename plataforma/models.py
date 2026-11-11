@@ -44,6 +44,7 @@ class Profile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
     role = models.CharField(max_length=10, choices=Role.choices, default=Role.STUDENT)
     points = models.PositiveIntegerField(default=0)
+    coins = models.PositiveIntegerField(default=0)
     total_points = models.PositiveIntegerField(default=0)
     avatar = models.CharField(max_length=8, choices=AVATAR_CHOICES, default="1")
 
@@ -157,6 +158,7 @@ class CardDefinition(models.Model):
     description = models.CharField(max_length=240)
     rarity = models.CharField(max_length=2, choices=Rarity.choices)
     image = models.CharField(max_length=255, blank=True)
+    uploaded_image = models.ImageField(upload_to="cartas/catalogo/", blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -192,6 +194,7 @@ class CardInstance(models.Model):
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="cards"
     )
     color = models.CharField(max_length=7)
+    is_sold = models.BooleanField(default=False)
     acquired_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -224,6 +227,74 @@ class CardGift(models.Model):
         return f"{self.sender.username} → {self.recipient.username}: {self.card}"
 
 
+class PackPurchase(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pendente"
+        OPENING = "opening", "Em abertura"
+        CLAIMED = "claimed", "Adicionado à coleção"
+        FORFEITED = "forfeited", "Perdido"
+
+    PACK_SIZES = ((1, "1 carta"), (5, "5 cartas"), (10, "10 cartas"))
+
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="pack_purchases"
+    )
+    pack_size = models.PositiveSmallIntegerField(choices=PACK_SIZES)
+    coins_spent = models.PositiveIntegerField(default=0)
+    points_spent = models.PositiveIntegerField(default=0)
+    status = models.CharField(
+        max_length=10,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"Pacote com {self.pack_size} cartas — {self.student.username}"
+
+
+class ShopItem(models.Model):
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_shop_items",
+    )
+    name = models.CharField(max_length=100)
+    description = models.TextField(blank=True)
+    image = models.ImageField(upload_to="loja/itens/", blank=True)
+    price = models.PositiveIntegerField(default=100)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return f"{self.name} — {self.price} moedas"
+
+
+class ShopItemPurchase(models.Model):
+    item = models.ForeignKey(
+        ShopItem, on_delete=models.PROTECT, related_name="purchases"
+    )
+    student = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="shop_purchases"
+    )
+    coins_spent = models.PositiveIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.student.username} — {self.item.name}"
+
+
 class Spin(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "Pendente"
@@ -233,6 +304,13 @@ class Spin(models.Model):
 
     release = models.ForeignKey(
         SpinRelease,
+        on_delete=models.CASCADE,
+        related_name="spins",
+        null=True,
+        blank=True,
+    )
+    pack_purchase = models.ForeignKey(
+        PackPurchase,
         on_delete=models.CASCADE,
         related_name="spins",
         null=True,

@@ -1,8 +1,15 @@
 {% load static %}
 <div class="card-grid">
   {% for card in inventory %}
-    <article class="collectible{% if card.definition.image %} collectible-with-art{% endif %}" style="--card-color: {{ card.color }}">
-      {% if card.definition.image %}
+    <article class="{% if show_coin_value %}available-card collection-card{% if card.definition.rarity == 'S+' %} available-card-rarity-s-plus{% else %} available-card-rarity-{{ card.definition.rarity|lower }}{% endif %}{% else %}collectible{% if card.definition.image %} collectible-with-art{% endif %}{% endif %}"{% if show_coin_value %} tabindex="0"{% else %} style="--card-color: {{ card.color }}"{% endif %}>
+      {% if card.definition.uploaded_image %}
+        <img
+          class="card-art"
+          src="{{ card.definition.uploaded_image.url }}"
+          alt="{{ card.definition.name }} — raridade {{ card.definition.rarity }}. {{ card.definition.description }}"
+          loading="lazy"
+        >
+      {% elif card.definition.image %}
         <img
           class="card-art"
           src="{% static card.definition.image %}"
@@ -10,9 +17,30 @@
           loading="lazy"
         >
       {% else %}
-        <span class="rarity-badge">RARIDADE {{ card.definition.rarity }}</span>
-        <h3>{{ card.definition.name }}</h3>
-        <p>{{ card.definition.description }}</p>
+        {% if show_coin_value %}
+          <div class="available-card-placeholder" role="img" aria-label="Imagem não disponível para {{ card.definition.name }}"></div>
+        {% else %}
+          <span class="rarity-badge">RARIDADE {{ card.definition.rarity }}</span>
+          <h3>{{ card.definition.name }}</h3>
+          <p>{{ card.definition.description }}</p>
+        {% endif %}
+      {% endif %}
+      {% if show_coin_value %}
+        <div class="available-card-value collection-card-value">
+          <svg class="coin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M15.5 8.5c-.7-.6-1.6-.9-2.7-.9-1.5 0-2.5.7-2.5 1.8 0 2.8 5.4 1.1 5.4 4 0 1.2-1.1 2-2.8 2-1.1 0-2.2-.4-3-1.1M12 5.7v12.6"></path>
+          </svg>
+          <span><strong>{{ card.coin_value }}</strong> moedas</span>
+          <button
+            class="button button-gold collection-card-sell"
+            type="button"
+            data-sell-url="{% url 'sell_card' card.pk %}"
+            data-card-name="{{ card.definition.name }}"
+            data-coin-value="{{ card.coin_value }}"
+            aria-label="Vender {{ card.definition.name }} por {{ card.coin_value }} moedas"
+          >Vender</button>
+        </div>
       {% endif %}
     </article>
   {% empty %}

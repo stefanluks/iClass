@@ -15,6 +15,7 @@ from .models import (
     CardInstance,
     Classroom,
     Profile,
+    ShopItem,
     Spin,
     StudentSubmission,
     TradingOffer,
@@ -22,8 +23,42 @@ from .models import (
 
 User = get_user_model()
 MAX_SUBMISSION_FILE_SIZE = 15 * 1024 * 1024
+MAX_CATALOG_IMAGE_SIZE = 8 * 1024 * 1024
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 DOCUMENT_EXTENSIONS = {".pdf", ".docx"}
+
+
+def validate_catalog_image(upload):
+    if upload is None:
+        return upload
+    if upload.size > MAX_CATALOG_IMAGE_SIZE:
+        raise forms.ValidationError("A imagem deve ter no máximo 8 MB.")
+
+    extension = Path(upload.name).suffix.lower()
+    if extension not in IMAGE_EXTENSIONS:
+        raise forms.ValidationError("Envie uma imagem JPG, PNG ou WEBP.")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            image = Image.open(upload)
+            allowed_extensions = {
+                "JPEG": {".jpg", ".jpeg"},
+                "PNG": {".png"},
+                "WEBP": {".webp"},
+            }
+            if extension not in allowed_extensions.get(image.format, set()):
+                raise forms.ValidationError("O conteúdo enviado não é uma imagem permitida.")
+            image.verify()
+    except (
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+        UnidentifiedImageError,
+        OSError,
+    ) as error:
+        raise forms.ValidationError("A imagem está inválida ou não pôde ser lida.") from error
+    finally:
+        upload.seek(0)
+    return upload
 
 
 class StudentRegistrationForm(UserCreationForm):
@@ -204,11 +239,55 @@ class GradeForm(forms.Form):
 
 
 class CardDefinitionForm(forms.ModelForm):
+    uploaded_image = forms.ImageField(
+        required=False,
+        label="Imagem da carta",
+        widget=forms.ClearableFileInput(attrs={"accept": ".jpg,.jpeg,.png,.webp"}),
+    )
+
     class Meta:
         model = CardDefinition
-        fields = ("name", "description", "rarity")
-        labels = {"name": "Nome da carta", "description": "Descrição", "rarity": "Raridade"}
+        fields = ("name", "description", "rarity", "uploaded_image")
+        labels = {
+            "name": "Nome da carta",
+            "description": "Descrição",
+            "rarity": "Raridade",
+        }
         widgets = {"description": forms.Textarea(attrs={"rows": 3})}
+
+    def clean_uploaded_image(self):
+        return validate_catalog_image(self.cleaned_data.get("uploaded_image"))
+
+
+class ShopItemForm(forms.ModelForm):
+    image = forms.ImageField(
+        required=False,
+        label="Imagem do item",
+        widget=forms.ClearableFileInput(attrs={"accept": ".jpg,.jpeg,.png,.webp"}),
+    )
+
+    class Meta:
+        model = ShopItem
+        fields = ("name", "description", "image", "price", "is_active")
+        labels = {
+            "name": "Nome do item",
+            "description": "Descrição",
+            "price": "Preço em moedas",
+            "is_active": "Disponível na loja",
+        }
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 3}),
+            "price": forms.NumberInput(attrs={"min": 1}),
+        }
+
+    def clean_image(self):
+        return validate_catalog_image(self.cleaned_data.get("image"))
+
+    def clean_price(self):
+        price = self.cleaned_data["price"]
+        if price < 1:
+            raise forms.ValidationError("O preço deve ser de pelo menos 1 moeda.")
+        return price
 
 
 class CardGiftForm(forms.Form):
@@ -232,7 +311,7 @@ class CardGiftForm(forms.Form):
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["card"].queryset = (
-            CardInstance.objects.filter(owner=user).filter(
+            CardInstance.objects.filter(owner=user, is_sold=False).filter(
                 Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED)
             )
             .exclude(

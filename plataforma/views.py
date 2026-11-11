@@ -8,8 +8,7 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Case, IntegerField, Q, Sum, Value, When
-from django.db.models.functions import Coalesce
+from django.db.models import Case, IntegerField, Q, Value, When
 from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -23,6 +22,7 @@ from .forms import (
     ClassroomForm,
     GradeForm,
     ProfileEditForm,
+    ShopItemForm,
     StudentRegistrationForm,
     SubmissionForm,
 )
@@ -33,18 +33,26 @@ from .models import (
     Classroom,
     Enrollment,
     Profile,
+    ShopItem,
+    ShopItemPurchase,
     Spin,
     StudentSubmission,
+    TradingOffer,
 )
 from .services import (
+    CARD_COIN_VALUES,
+    PACK_POINT_PRICES,
     WorkflowError,
+    abandon_pack as abandon_pack_service,
     approve_submission,
-    claim_spin as claim_spin_service,
-    draw_card,
-    forfeit_spin as forfeit_spin_service,
+    claim_pack,
     forfeit_unresolved_spins,
+    purchase_pack as purchase_pack_service,
+    purchase_shop_item as purchase_shop_item_service,
     send_card_gift,
-    start_spin_reveal,
+    sell_all_cards as sell_all_cards_service,
+    sell_card as sell_card_service,
+    start_pack_reveal,
 )
 
 def has_role(user, role):
@@ -93,41 +101,8 @@ def ranking(request):
             user__is_active=True,
             user__is_staff=False,
         )
-        .annotate(
-            collection_value=Coalesce(
-                Sum(
-                    Case(
-                        When(
-                            user__cards__definition__rarity=CardDefinition.Rarity.C,
-                            then=Value(10),
-                        ),
-                        When(
-                            user__cards__definition__rarity=CardDefinition.Rarity.B,
-                            then=Value(20),
-                        ),
-                        When(
-                            user__cards__definition__rarity=CardDefinition.Rarity.A,
-                            then=Value(50),
-                        ),
-                        When(
-                            user__cards__definition__rarity=CardDefinition.Rarity.S,
-                            then=Value(100),
-                        ),
-                        When(
-                            user__cards__definition__rarity=CardDefinition.Rarity.S_PLUS,
-                            then=Value(500),
-                        ),
-                        default=Value(0),
-                        output_field=IntegerField(),
-                    ),
-                    filter=Q(user__cards__spin__isnull=True)
-                    | Q(user__cards__spin__status=Spin.Status.CLAIMED),
-                ),
-                Value(0),
-            )
-        )
         .select_related("user")
-        .order_by("-collection_value", "user__username")
+        .order_by("-total_points", "user__username")
     )
     return render(request, "plataforma/ranking.html", {"students": students})
 
@@ -146,11 +121,10 @@ def available_cards(request):
         {
             "cards": CardDefinition.objects.annotate(
                 coin_value=Case(
-                    When(rarity=CardDefinition.Rarity.C, then=Value(10)),
-                    When(rarity=CardDefinition.Rarity.B, then=Value(20)),
-                    When(rarity=CardDefinition.Rarity.A, then=Value(50)),
-                    When(rarity=CardDefinition.Rarity.S, then=Value(100)),
-                    When(rarity=CardDefinition.Rarity.S_PLUS, then=Value(500)),
+                    *(
+                        When(rarity=rarity, then=Value(value))
+                        for rarity, value in CARD_COIN_VALUES.items()
+                    ),
                     default=Value(0),
                     output_field=IntegerField(),
                 )
@@ -266,7 +240,7 @@ def student_classroom_collection(request, classroom_id, student_id):
         student__is_staff=False,
     )
     inventory = (
-        CardInstance.objects.filter(owner=enrollment.student)
+        CardInstance.objects.filter(owner=enrollment.student, is_sold=False)
         .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
         .select_related("definition")
     )
@@ -469,41 +443,71 @@ def grade_submission(request, submission_id):
 
 @student_required
 @require_POST
-def spin(request):
+def purchase_pack(request):
     try:
-        result = draw_card(student=request.user)
+        pack_size = int(request.POST.get("pack_size", ""))
+        pack = purchase_pack_service(student=request.user, pack_size=pack_size)
     except WorkflowError as error:
         messages.error(request, str(error))
         return redirect("collection")
-    return redirect(f"{reverse('collection')}?opened={result.pk}")
+    except ValueError:
+        messages.error(request, "Selecione um pacote válido.")
+        return redirect("collection")
+    messages.success(request, f"Pacote comprado por {pack.points_spent} pontos.")
+    return redirect(f"{reverse('collection')}?opened_pack={pack.pk}")
 
 
 @student_required
 @require_POST
 @never_cache
-def finish_spin(request, spin_id):
-    if not claim_spin_service(student=request.user, spin_id=spin_id):
+def finish_pack(request, pack_id):
+    if not claim_pack(student=request.user, pack_id=pack_id):
         messages.error(request, "Esta abertura não está mais disponível.")
     else:
-        messages.success(request, "Carta adicionada à sua coleção.")
+        messages.success(request, "Cartas adicionadas à sua coleção.")
     return redirect("collection")
 
 
 @student_required
 @require_POST
 @never_cache
-def abandon_spin(request, spin_id):
-    if forfeit_spin_service(student=request.user, spin_id=spin_id):
+def abandon_pack(request, pack_id):
+    if abandon_pack_service(student=request.user, pack_id=pack_id):
         messages.error(
             request,
-            "A abertura foi interrompida. O ponto gasto e a carta foram perdidos.",
+            "A abertura foi interrompida. As cartas foram perdidas e os pontos não foram reembolsados.",
         )
     return HttpResponse(status=204)
 
 
+@student_required
+@require_POST
+def sell_card(request, card_id):
+    try:
+        coin_value = sell_card_service(student=request.user, card_id=card_id)
+        messages.success(request, f"Carta vendida por {coin_value} moedas.")
+    except WorkflowError as error:
+        messages.error(request, str(error))
+    return redirect("collection")
+
+
+@student_required
+@require_POST
+def sell_all_cards(request):
+    try:
+        count, coin_value = sell_all_cards_service(student=request.user)
+        messages.success(
+            request,
+            f"{count} cartas vendidas por {coin_value} moedas.",
+        )
+    except WorkflowError as error:
+        messages.error(request, str(error))
+    return redirect("collection")
+
+
 @teacher_required
 def create_card(request):
-    form = CardDefinitionForm(request.POST or None)
+    form = CardDefinitionForm(request.POST or None, request.FILES or None)
     if request.method == "POST" and form.is_valid():
         card = form.save(commit=False)
         card.created_by = request.user
@@ -514,7 +518,25 @@ def create_card(request):
         "title": "Criar carta de recompensa",
         "form": form,
         "submit_label": "Adicionar carta",
-        "help_text": "As cores são definidas automaticamente quando a carta é sorteada.",
+        "help_text": "Envie uma imagem JPG, PNG ou WEBP de até 8 MB. As cores são definidas automaticamente quando a carta é sorteada.",
+        "wide_form": True,
+    })
+
+
+@teacher_required
+def create_shop_item(request):
+    form = ShopItemForm(request.POST or None, request.FILES or None)
+    if request.method == "POST" and form.is_valid():
+        item = form.save(commit=False)
+        item.created_by = request.user
+        item.save()
+        messages.success(request, "Item adicionado à loja.")
+        return redirect("home")
+    return render(request, "plataforma/form_page.html", {
+        "title": "Cadastrar item na loja",
+        "form": form,
+        "submit_label": "Adicionar item",
+        "help_text": "Envie uma imagem JPG, PNG ou WEBP de até 8 MB. Os alunos poderão comprar este item usando moedas.",
         "wide_form": True,
     })
 
@@ -522,42 +544,95 @@ def create_card(request):
 @student_required
 @never_cache
 def collection(request, gift_form=None, gift_modal_open=False):
-    opened_spin = None
+    opened_pack = None
     try:
-        opened_spin_id = int(request.GET.get("opened", ""))
+        opened_pack_id = int(request.GET.get("opened_pack", ""))
     except ValueError:
-        opened_spin_id = None
-    if opened_spin_id:
-        opened_spin, forfeited = start_spin_reveal(
+        opened_pack_id = None
+    if opened_pack_id:
+        opened_pack, forfeited = start_pack_reveal(
             student=request.user,
-            spin_id=opened_spin_id,
+            pack_id=opened_pack_id,
         )
-        if opened_spin is None:
+        if opened_pack is None:
             if forfeited:
                 messages.error(
                     request,
-                    "A abertura foi repetida ou interrompida. O ponto gasto e a carta foram perdidos.",
+                    "A abertura foi repetida ou interrompida. As cartas foram perdidas e os pontos não foram reembolsados.",
                 )
             return redirect("collection")
     elif forfeit_unresolved_spins(student=request.user):
         messages.error(
             request,
-            "A abertura foi interrompida. O ponto gasto e a carta foram perdidos.",
+            "Uma abertura foi interrompida. As cartas foram perdidas e os pontos não foram reembolsados.",
         )
 
+    sellable_cards = (
+        CardInstance.objects.filter(owner=request.user, is_sold=False)
+        .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
+        .exclude(offers_made__status=TradingOffer.Status.PENDING)
+        .exclude(offers_requested__status=TradingOffer.Status.PENDING)
+        .distinct()
+    )
     return render(
         request,
         "plataforma/collection.html",
         {
+            "opened_pack": opened_pack,
+            "points": request.user.profile.points,
+            "pack_options": [
+                {
+                    "size": size,
+                    "price": price,
+                    "can_afford": request.user.profile.points >= price,
+                }
+                for size, price in PACK_POINT_PRICES.items()
+            ],
             "gift_form": gift_form or CardGiftForm(user=request.user),
             "gift_modal_open": gift_modal_open,
-            "opened_spin": opened_spin,
-            "points": request.user.profile.points,
-            "inventory": CardInstance.objects.filter(owner=request.user)
+            "sellable_card_count": sellable_cards.count(),
+            "inventory": CardInstance.objects.filter(owner=request.user, is_sold=False)
             .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
-            .select_related("definition"),
+            .select_related("definition")
+            .annotate(
+                coin_value=Case(
+                    *(
+                        When(definition__rarity=rarity, then=Value(value))
+                        for rarity, value in CARD_COIN_VALUES.items()
+                    ),
+                    default=Value(0),
+                    output_field=IntegerField(),
+                )
+            ),
         },
     )
+
+
+@student_required
+@never_cache
+def shop(request):
+    return render(
+        request,
+        "plataforma/shop.html",
+        {
+            "coins": request.user.profile.coins,
+            "items": ShopItem.objects.filter(is_active=True),
+            "purchases": ShopItemPurchase.objects.filter(student=request.user)
+            .select_related("item"),
+        },
+    )
+
+
+@student_required
+@require_POST
+def buy_shop_item(request, item_id):
+    try:
+        purchase_shop_item_service(student=request.user, item_id=item_id)
+    except WorkflowError as error:
+        messages.error(request, str(error))
+    else:
+        messages.success(request, "Item comprado. Combine a retirada com seu professor.")
+    return redirect("shop")
 
 
 @student_required
