@@ -110,6 +110,63 @@ class PlatformSecurityTests(TestCase):
         self.assertTrue(item.is_active)
         self.assertEqual(item.stock, 3)
 
+    def test_teacher_can_view_edit_and_remove_a_shop_item(self):
+        item = ShopItem.objects.create(
+            name="Brinde",
+            description="Item antigo.",
+            price=50,
+            stock=2,
+            created_by=self.teacher,
+        )
+        self.client.force_login(self.teacher)
+
+        list_response = self.client.get(reverse("teacher_shop"))
+        self.assertContains(list_response, "Brinde")
+        self.assertContains(list_response, "2 unidades em estoque")
+
+        edit_response = self.client.post(
+            reverse("edit_shop_item", args=(item.pk,)),
+            {
+                "name": "Brinde atualizado",
+                "description": "Descrição atualizada.",
+                "price": 75,
+                "stock": 4,
+                "is_active": "on",
+            },
+        )
+        self.assertRedirects(edit_response, reverse("teacher_shop"))
+        item.refresh_from_db()
+        self.assertEqual(item.name, "Brinde atualizado")
+        self.assertEqual(item.price, 75)
+        self.assertEqual(item.stock, 4)
+
+        remove_response = self.client.post(reverse("remove_shop_item", args=(item.pk,)))
+        self.assertRedirects(remove_response, reverse("teacher_shop"))
+        item.refresh_from_db()
+        self.assertFalse(item.is_active)
+        self.assertContains(self.client.get(reverse("teacher_shop")), "Removido")
+        self.assertNotContains(self.client.get(reverse("shop")), "Brinde atualizado")
+
+    def test_student_cannot_manage_teacher_shop_items(self):
+        item = ShopItem.objects.create(
+            name="Brinde privado",
+            price=100,
+            created_by=self.teacher,
+        )
+        self.client.force_login(self.student)
+
+        self.assertEqual(self.client.get(reverse("teacher_shop")).status_code, 403)
+        self.assertEqual(
+            self.client.get(reverse("edit_shop_item", args=(item.pk,))).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(reverse("remove_shop_item", args=(item.pk,))).status_code,
+            403,
+        )
+        item.refresh_from_db()
+        self.assertTrue(item.is_active)
+
     def test_ranking_uses_accumulated_points_not_card_values(self):
         definitions = {
             rarity: CardDefinition.objects.create(

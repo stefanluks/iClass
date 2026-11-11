@@ -541,6 +541,62 @@ def create_shop_item(request):
     })
 
 
+@teacher_required
+def teacher_shop(request):
+    if request.user.is_staff:
+        items = ShopItem.objects.all()
+    else:
+        items = ShopItem.objects.filter(
+            Q(created_by=request.user) | Q(created_by__isnull=True)
+        )
+    return render(request, "plataforma/teacher_shop.html", {"items": items})
+
+
+@teacher_required
+def edit_shop_item(request, item_id):
+    item_query = ShopItem.objects.all()
+    if not request.user.is_staff:
+        item_query = item_query.filter(
+            Q(created_by=request.user) | Q(created_by__isnull=True)
+        )
+    item = get_object_or_404(item_query, pk=item_id)
+    form = ShopItemForm(request.POST or None, request.FILES or None, instance=item)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Item da loja atualizado.")
+        return redirect("teacher_shop")
+    return render(
+        request,
+        "plataforma/form_page.html",
+        {
+            "title": f"Editar item: {item.name}",
+            "form": form,
+            "submit_label": "Salvar alterações",
+            "help_text": "Atualize os dados, o estoque ou a imagem do item.",
+            "wide_form": True,
+            "back_url": reverse("teacher_shop"),
+        },
+    )
+
+
+@teacher_required
+@require_POST
+def remove_shop_item(request, item_id):
+    item_query = ShopItem.objects.all()
+    if not request.user.is_staff:
+        item_query = item_query.filter(
+            Q(created_by=request.user) | Q(created_by__isnull=True)
+        )
+    item = get_object_or_404(item_query, pk=item_id)
+    if item.is_active:
+        item.is_active = False
+        item.save(update_fields=("is_active",))
+        messages.success(request, f"{item.name} foi removido da loja.")
+    else:
+        messages.info(request, f"{item.name} já não está disponível na loja.")
+    return redirect("teacher_shop")
+
+
 @student_required
 @never_cache
 def collection(request, gift_form=None, gift_modal_open=False):

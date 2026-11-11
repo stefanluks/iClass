@@ -1,0 +1,54 @@
+{% extends "plataforma/base.html" %}
+{% load static %}
+{% block title %}Gerenciar loja{% endblock %}
+{% block content %}
+  <section class="welcome">
+    <div>
+      <div class="eyebrow">ÁREA DO PROFESSOR</div>
+      <h1>Gerenciar loja</h1>
+      <p>Edite os itens cadastrados ou remova-os da loja dos alunos.</p>
+    </div>
+    <a class="button" href="{% url 'create_shop_item' %}">+ Cadastrar item</a>
+  </section>
+
+  <section class="shop-item-grid" aria-label="Itens cadastrados na loja">
+    {% for item in items %}
+      <article class="shop-item-card panel{% if not item.is_active %} shop-item-inactive{% endif %}">
+        {% if item.image %}
+          <img class="shop-item-image" src="{{ item.image.url }}" alt="{{ item.name }}" loading="lazy">
+        {% else %}
+          <div class="shop-item-image-placeholder" role="img" aria-label="Imagem não disponível para {{ item.name }}"></div>
+        {% endif %}
+        <div class="shop-item-details">
+          <div class="shop-item-heading">
+            <h2>{{ item.name }}</h2>
+            {% if item.is_active %}
+              <span class="shop-item-status">Ativo</span>
+            {% else %}
+              <span class="shop-item-status shop-item-status-inactive">Removido</span>
+            {% endif %}
+          </div>
+          <p>{{ item.description|default:"Sem descrição." }}</p>
+          <div class="shop-item-management-data">
+            <strong>{{ item.price }} moedas</strong>
+            <span>{% if item.stock == 1 %}1 unidade em estoque{% else %}{{ item.stock }} unidades em estoque{% endif %}</span>
+          </div>
+          <div class="shop-item-actions">
+            <a class="button button-small" href="{% url 'edit_shop_item' item.pk %}">Editar</a>
+            {% if item.is_active %}
+              <form action="{% url 'remove_shop_item' item.pk %}" method="post" onsubmit="return confirm('Remover este item da loja dos alunos?')">
+                {% csrf_token %}
+                <button class="button button-small button-quiet" type="submit">Remover da loja</button>
+              </form>
+            {% endif %}
+          </div>
+        </div>
+      </article>
+    {% empty %}
+      <div class="panel empty-state">
+        <p>Você ainda não cadastrou itens para a loja.</p>
+        <a class="button" href="{% url 'create_shop_item' %}">Cadastrar primeiro item</a>
+      </div>
+    {% endfor %}
+  </section>
+{% endblock %}

@@ -2,7 +2,11 @@
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
   <section class="form-panel panel{% if wide_form %} form-panel-wide{% endif %}">
-    <a class="back-link" href="{% url 'home' %}">← Voltar</a>
+    {% if back_url %}
+      <a class="back-link" href="{{ back_url }}">← Voltar</a>
+    {% else %}
+      <a class="back-link" href="{% url 'home' %}">← Voltar</a>
+    {% endif %}
     <div class="eyebrow">CONFIGURAÇÃO</div>
     <h1>{{ title }}</h1>
     {% if help_text %}<p>{{ help_text }}</p>{% endif %}

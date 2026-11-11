@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="light">
   <title>{% block title %}iClass{% endblock %} · iClass</title>
   <link rel="icon" type="image/png" href="{% static 'assets/logo.png' %}">
-  <link rel="stylesheet" href="{% static 'plataforma/style.css' %}?v=20261111-3">
+  <link rel="stylesheet" href="{% static 'plataforma/style.css' %}?v=20261111-4">
 </head>
 <body>
   <header class="topbar">
@@ -23,6 +23,7 @@
           <a href="{% url 'create_classroom' %}">Criar turma</a>
           <a href="{% url 'create_card' %}">Criar carta</a>
           <a href="{% url 'create_shop_item' %}">Cadastrar item</a>
+          <a href="{% url 'teacher_shop' %}">Gerenciar loja</a>
         {% elif user.profile.role == "student" %}
           <a href="{% url 'collection' %}">Coleção</a>
           <a href="{% url 'shop' %}">Loja</a>
