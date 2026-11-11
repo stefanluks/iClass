@@ -99,6 +99,7 @@ class PlatformSecurityTests(TestCase):
                 "name": "Bombom artesanal",
                 "description": "Um brinde para a turma.",
                 "price": 100,
+                "stock": 3,
                 "is_active": "on",
             },
         )
@@ -107,6 +108,7 @@ class PlatformSecurityTests(TestCase):
         item = ShopItem.objects.get(name="Bombom artesanal")
         self.assertEqual(item.created_by, self.teacher)
         self.assertTrue(item.is_active)
+        self.assertEqual(item.stock, 3)
 
     def test_ranking_uses_accumulated_points_not_card_values(self):
         definitions = {
@@ -588,11 +590,12 @@ class PlatformSecurityTests(TestCase):
         reserved_card.refresh_from_db()
         self.assertFalse(reserved_card.is_sold)
 
-    def test_shop_item_purchase_spends_coins_and_records_the_purchase(self):
+    def test_shop_item_purchase_is_disabled_until_end_of_semester(self):
         item = ShopItem.objects.create(
             name="Bombom de teste",
             description="Um brinde.",
             price=100,
+            stock=3,
             created_by=self.teacher,
         )
         self.student.profile.coins = 100
@@ -602,10 +605,12 @@ class PlatformSecurityTests(TestCase):
         response = self.client.post(reverse("buy_shop_item", args=(item.pk,)))
 
         self.assertRedirects(response, reverse("shop"))
-        purchase = ShopItemPurchase.objects.get(student=self.student, item=item)
-        self.assertEqual(purchase.coins_spent, 100)
+        self.assertFalse(ShopItemPurchase.objects.filter(student=self.student, item=item).exists())
+        self.assertContains(self.client.get(reverse("shop")), "3 unidades restantes")
+        item.refresh_from_db()
+        self.assertEqual(item.stock, 3)
         self.student.profile.refresh_from_db()
-        self.assertEqual(self.student.profile.coins, 0)
+        self.assertEqual(self.student.profile.coins, 100)
 
     def test_student_cannot_sell_a_card_reserved_for_a_pending_trade(self):
         classmate = self.make_user("reservedclassmate")

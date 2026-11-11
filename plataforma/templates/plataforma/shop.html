@@ -11,6 +11,10 @@
     <div class="stat"><strong>{{ coins }}</strong><span>moedas disponíveis</span></div>
   </section>
 
+  <aside class="shop-purchase-notice" role="status">
+    A compra dos itens só vai ser liberada no final do semestre.
+  </aside>
+
   <section>
     <div class="section-heading">
       <div>
@@ -30,10 +34,13 @@
             <h3>{{ item.name }}</h3>
             <p>{{ item.description|default:"Combine a retirada deste item com seu professor." }}</p>
             <strong class="shop-item-price">{{ item.price }} moedas</strong>
+            <span class="shop-item-stock">
+              {% if item.stock == 1 %}1 unidade restante{% else %}{{ item.stock }} unidades restantes{% endif %}
+            </span>
             <form action="{% url 'buy_shop_item' item.pk %}" method="post">
               {% csrf_token %}
-              <button class="button button-gold" type="submit" {% if coins < item.price %}disabled{% endif %}>
-                Comprar
+              <button class="button button-gold" type="submit" disabled>
+                Compras em breve
               </button>
             </form>
           </div>

@@ -84,7 +84,7 @@ class CardGiftAdmin(admin.ModelAdmin):
 
 @admin.register(ShopItem)
 class ShopItemAdmin(admin.ModelAdmin):
-    list_display = ("name", "price", "is_active", "created_by", "created_at")
+    list_display = ("name", "price", "stock", "is_active", "created_by", "created_at")
     list_filter = ("is_active",)
     search_fields = ("name", "description", "created_by__username")
 

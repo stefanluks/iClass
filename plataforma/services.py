@@ -24,6 +24,7 @@ from .models import (
 RARITY_WEIGHTS = {"C": 60, "B": 25, "A": 12, "S": 2, "S+": 1}
 CARD_COIN_VALUES = {"C": 10, "B": 20, "A": 50, "S": 100, "S+": 500}
 PACK_POINT_PRICES = {1: 1, 5: 3, 10: 8}
+SHOP_PURCHASES_ENABLED = False
 COMMON_COLORS = ("#4f9d69", "#3787c5", "#9b59b6", "#d27a36", "#e05d73")
 User = get_user_model()
 
@@ -144,9 +145,15 @@ def purchase_pack(*, student, pack_size):
 
 @transaction.atomic
 def purchase_shop_item(*, student, item_id):
+    if not SHOP_PURCHASES_ENABLED:
+        raise WorkflowError(
+            "A compra dos itens só vai ser liberada no final do semestre."
+        )
     item = ShopItem.objects.select_for_update().filter(pk=item_id, is_active=True).first()
     if item is None:
         raise WorkflowError("Este item não está disponível na loja.")
+    if item.stock == 0:
+        raise WorkflowError("Este item está esgotado.")
     profile = (
         Profile.objects.select_for_update()
         .filter(user=student, role=Profile.Role.STUDENT)
@@ -159,6 +166,8 @@ def purchase_shop_item(*, student, item_id):
 
     profile.coins -= item.price
     profile.save(update_fields=("coins",))
+    item.stock -= 1
+    item.save(update_fields=("stock",))
     return ShopItemPurchase.objects.create(
         item=item,
         student=student,

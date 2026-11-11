@@ -268,6 +268,7 @@ class ShopItem(models.Model):
     description = models.TextField(blank=True)
     image = models.ImageField(upload_to="loja/itens/", blank=True)
     price = models.PositiveIntegerField(default=100)
+    stock = models.PositiveIntegerField(default=3)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

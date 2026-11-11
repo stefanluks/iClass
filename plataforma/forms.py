@@ -268,16 +268,18 @@ class ShopItemForm(forms.ModelForm):
 
     class Meta:
         model = ShopItem
-        fields = ("name", "description", "image", "price", "is_active")
+        fields = ("name", "description", "image", "price", "stock", "is_active")
         labels = {
             "name": "Nome do item",
             "description": "Descrição",
             "price": "Preço em moedas",
+            "stock": "Quantidade em estoque",
             "is_active": "Disponível na loja",
         }
         widgets = {
             "description": forms.Textarea(attrs={"rows": 3}),
             "price": forms.NumberInput(attrs={"min": 1}),
+            "stock": forms.NumberInput(attrs={"min": 0}),
         }
 
     def clean_image(self):
