@@ -4,14 +4,14 @@
     <article class="collection-item">
       {% if card.definition.uploaded_image %}
         <img
-          class="collection-card-image"
+          class="card-art collection-card-image"
           src="{{ card.definition.uploaded_image.url }}"
           alt="{{ card.definition.name }} — raridade {{ card.definition.rarity }}. {{ card.definition.description }}"
           loading="lazy"
         >
       {% elif card.definition.image %}
         <img
-          class="collection-card-image"
+          class="card-art collection-card-image"
           src="{% static card.definition.image %}"
           alt="{{ card.definition.name }} — raridade {{ card.definition.rarity }}. {{ card.definition.description }}"
           loading="lazy"
