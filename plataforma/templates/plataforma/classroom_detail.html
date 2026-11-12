@@ -64,7 +64,11 @@
 
     <aside class="classroom-sidebar">
       <section class="classroom-teacher-card panel" aria-label="Professor da turma">
-        <span class="classroom-teacher-avatar avatar-sprite avatar-sprite-{{ classroom.teacher.profile.avatar }}" aria-hidden="true"></span>
+        {% if classroom.teacher.profile.avatar == "custom" %}
+          <img class="classroom-teacher-avatar avatar-uploaded" src="{{ classroom.teacher.profile.custom_avatar.url }}" alt="">
+        {% else %}
+          <span class="classroom-teacher-avatar avatar-sprite avatar-sprite-{{ classroom.teacher.profile.avatar }}" aria-hidden="true"></span>
+        {% endif %}
         <div>
           <div class="classroom-teacher-label">Professor</div>
           <div class="classroom-teacher-name">{{ classroom.teacher.username }}</div>
@@ -78,7 +82,11 @@
       <ul class="roster-list">
         {% for student in students %}
           <li>
-            <span class="roster-avatar avatar-sprite avatar-sprite-{{ student.student.profile.avatar }}" aria-hidden="true"></span>
+            {% if student.student.profile.avatar == "custom" %}
+              <img class="roster-avatar avatar-uploaded" src="{{ student.student.profile.custom_avatar.url }}" alt="">
+            {% else %}
+              <span class="roster-avatar avatar-sprite avatar-sprite-{{ student.student.profile.avatar }}" aria-hidden="true"></span>
+            {% endif %}
             <span class="roster-username">{{ student.student.username }}</span>
             <a
               class="button button-small roster-collection-link"

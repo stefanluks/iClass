@@ -164,13 +164,27 @@ def available_cards(request):
 
 @login_required
 def edit_profile(request):
-    form = ProfileEditForm(request.POST or None, user=request.user)
+    form = ProfileEditForm(request.POST or None, request.FILES or None, user=request.user)
     if request.method == "POST" and form.is_valid():
         request.user.username = form.cleaned_data["username"]
         request.user.email = form.cleaned_data["email"]
-        request.user.profile.avatar = form.cleaned_data["avatar"]
         request.user.save(update_fields=("username", "email"))
-        request.user.profile.save(update_fields=("avatar",))
+
+        profile = request.user.profile
+        old_avatar_name = profile.custom_avatar.name
+        old_avatar_storage = profile.custom_avatar.storage
+        profile.avatar = form.cleaned_data["avatar"]
+        if profile.avatar == "custom":
+            uploaded_avatar = form.cleaned_data["avatar_image"]
+            if uploaded_avatar:
+                profile.custom_avatar = uploaded_avatar
+            profile.save(update_fields=("avatar", "custom_avatar"))
+        else:
+            profile.custom_avatar = ""
+            profile.save(update_fields=("avatar", "custom_avatar"))
+        if old_avatar_name and old_avatar_name != profile.custom_avatar.name:
+            old_avatar_storage.delete(old_avatar_name)
+
         messages.success(request, "Seu perfil foi atualizado.")
         return redirect("edit_profile")
     return render(request, "plataforma/profile.html", {"form": form})

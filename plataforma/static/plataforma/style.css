@@ -47,6 +47,8 @@ button, input, textarea, select { font: inherit; }
 .avatar-sprite-7 { background-image: url("../assets/avatars/avatar-7.png"); }
 .avatar-sprite-8 { background-image: url("../assets/avatars/avatar-8.png"); }
 .avatar-sprite-9 { background-image: url("../assets/avatars/avatar-9.png"); }
+.avatar-uploaded { display: inline-block; flex: 0 0 auto; border-radius: 50%; object-fit: cover; }
+.avatar-custom-placeholder { display: grid; place-items: center; border-radius: 50%; background: #f0effb; color: var(--violet-dark); font-size: 32px; font-weight: 400; }
 .profile-nav-avatar { width: 28px; height: 28px; }
 .nav-form { margin: 0; }
 .nav-link { border: 0; padding: 10px 13px; border-radius: 9px; color: #55458d; background: transparent; font-weight: 600; cursor: pointer; transition: background .15s ease, color .15s ease; }

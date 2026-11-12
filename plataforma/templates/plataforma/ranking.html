@@ -13,7 +13,11 @@
     {% for student in students %}
       <article class="ranking-row{% if forloop.counter <= 3 %} ranking-podium{% endif %}">
         <span class="ranking-position" aria-label="{{ forloop.counter }}º lugar">{{ forloop.counter }}</span>
-        <span class="ranking-avatar avatar-sprite avatar-sprite-{{ student.avatar }}" aria-hidden="true"></span>
+        {% if student.avatar == "custom" %}
+          <img class="ranking-avatar avatar-uploaded" src="{{ student.custom_avatar.url }}" alt="">
+        {% else %}
+          <span class="ranking-avatar avatar-sprite avatar-sprite-{{ student.avatar }}" aria-hidden="true"></span>
+        {% endif %}
         <strong class="ranking-name">{{ student.user.username }}</strong>
         <span class="ranking-points">
           <strong>{{ student.total_points }}</strong> pontos

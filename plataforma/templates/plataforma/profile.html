@@ -6,7 +6,7 @@
     <div class="eyebrow">SUA CONTA</div>
     <h1>Meu perfil</h1>
     <p>Atualize seu nome de usuário, e-mail e ícone de perfil.</p>
-    <form method="post">
+    <form method="post" enctype="multipart/form-data">
       {% csrf_token %}
       {% for field in form %}
         <div class="field{% if field.name == 'avatar' %} avatar-field{% endif %}">
@@ -17,7 +17,15 @@
                 {% for choice in field %}
                   <label class="avatar-choice" for="{{ choice.id_for_label }}">
                     {{ choice.tag }}
-                    <span class="avatar-choice-image avatar-sprite avatar-sprite-{{ choice.data.value }}" aria-hidden="true"></span>
+                    {% if choice.data.value == "custom" %}
+                      {% if user.profile.custom_avatar %}
+                        <img class="avatar-choice-image avatar-uploaded" src="{{ user.profile.custom_avatar.url }}" alt="">
+                      {% else %}
+                        <span class="avatar-choice-image avatar-custom-placeholder" aria-hidden="true">+</span>
+                      {% endif %}
+                    {% else %}
+                      <span class="avatar-choice-image avatar-sprite avatar-sprite-{{ choice.data.value }}" aria-hidden="true"></span>
+                    {% endif %}
                     <span class="avatar-choice-label">{{ choice.choice_label }}</span>
                   </label>
                 {% endfor %}

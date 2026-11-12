@@ -82,6 +82,12 @@ class ProfileEditForm(forms.Form):
         widget=forms.RadioSelect,
         label="Ícone de perfil",
     )
+    avatar_image = forms.ImageField(
+        required=False,
+        label="Enviar uma imagem",
+        help_text="JPG, PNG ou WEBP; até 8 MB.",
+        widget=forms.ClearableFileInput(attrs={"accept": ".jpg,.jpeg,.png,.webp"}),
+    )
 
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
@@ -89,6 +95,20 @@ class ProfileEditForm(forms.Form):
         self.fields["username"].initial = user.username
         self.fields["email"].initial = user.email
         self.fields["avatar"].initial = user.profile.avatar
+
+    def clean_avatar_image(self):
+        return validate_catalog_image(self.cleaned_data.get("avatar_image"))
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get("avatar_image"):
+            cleaned_data["avatar"] = "custom"
+        elif (
+            cleaned_data.get("avatar") == "custom"
+            and not self.user.profile.custom_avatar
+        ):
+            self.add_error("avatar", "Envie uma imagem para usar como ícone de perfil.")
+        return cleaned_data
 
     def clean_username(self):
         username = self.cleaned_data["username"]

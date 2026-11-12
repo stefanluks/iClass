@@ -29,7 +29,11 @@
           <a href="{% url 'shop' %}">Loja</a>
         {% endif %}
         <a class="profile-nav-link" href="{% url 'edit_profile' %}">
-          <span class="profile-nav-avatar avatar-sprite avatar-sprite-{{ user.profile.avatar }}" aria-hidden="true"></span>
+          {% if user.profile.avatar == "custom" %}
+            <img class="profile-nav-avatar avatar-uploaded" src="{{ user.profile.custom_avatar.url }}" alt="">
+          {% else %}
+            <span class="profile-nav-avatar avatar-sprite avatar-sprite-{{ user.profile.avatar }}" aria-hidden="true"></span>
+          {% endif %}
           Perfil
         </a>
         <form class="nav-form" action="{% url 'logout' %}" method="post">

@@ -15,6 +15,11 @@ def submission_upload_path(instance, filename):
     )
 
 
+def profile_avatar_upload_path(instance, filename):
+    extension = Path(filename).suffix.lower()
+    return f"profile_avatars/user_{instance.user_id}/{uuid.uuid4().hex}{extension}"
+
+
 def generate_join_code():
     alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     while True:
@@ -39,6 +44,7 @@ class Profile(models.Model):
         ("7", "Mascote Go"),
         ("8", "Engrenagem"),
         ("9", "Pássaro dourado"),
+        ("custom", "Imagem personalizada"),
     )
 
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="profile")
@@ -47,6 +53,7 @@ class Profile(models.Model):
     coins = models.PositiveIntegerField(default=0)
     total_points = models.PositiveIntegerField(default=0)
     avatar = models.CharField(max_length=8, choices=AVATAR_CHOICES, default="1")
+    custom_avatar = models.ImageField(upload_to=profile_avatar_upload_path, blank=True)
 
     def __str__(self):
         return f"{self.user.username} ({self.get_role_display()})"
