@@ -197,6 +197,17 @@ class PlatformSecurityTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.context["students"][0].total_points, 42)
+        self.assertContains(
+            response,
+            reverse("ranking_student_collection", args=(self.student.pk,)),
+        )
+
+        collection_response = self.client.get(
+            reverse("ranking_student_collection", args=(self.student.pk,))
+        )
+        self.assertEqual(collection_response.status_code, 200)
+        self.assertContains(collection_response, "Carta C")
+        self.assertContains(collection_response, "Voltar para o ranking")
 
     def test_student_can_join_a_class_with_its_code(self):
         joining_student = self.make_user("joiningstudent")

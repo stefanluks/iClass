@@ -107,6 +107,7 @@ p { color: var(--muted); line-height: 1.65; }
 .ranking-name { overflow: hidden; color: var(--ink); text-overflow: ellipsis; }
 .ranking-points { display: inline-flex; align-items: center; gap: 5px; margin-left: auto; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .ranking-points strong { color: var(--ink); font-size: 17px; }
+.ranking-collection-link { flex: 0 0 auto; }
 .coin-icon { width: 20px; height: 20px; flex: 0 0 20px; fill: #f0bc39; stroke: #9a6a0a; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; }
 .empty-state { color: var(--muted); }
 .empty-state h3 { color: var(--ink); }

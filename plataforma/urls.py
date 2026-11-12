@@ -7,6 +7,11 @@ from . import views
 urlpatterns = [
     path("", views.home, name="home"),
     path("ranking/", views.ranking, name="ranking"),
+    path(
+        "ranking/alunos/<int:student_id>/colecao/",
+        views.ranking_student_collection,
+        name="ranking_student_collection",
+    ),
     path("cartas-disponiveis/", views.available_cards, name="available_cards"),
     path("loja/", views.shop, name="shop"),
     path("loja/comprar/<int:item_id>/", views.buy_shop_item, name="buy_shop_item"),

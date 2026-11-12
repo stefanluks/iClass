@@ -1,10 +1,14 @@
 {% extends "plataforma/base.html" %}
 {% block title %}Coleção de {{ student.username }}{% endblock %}
 {% block content %}
-  <a class="back-link" href="{% url 'classroom_detail' classroom.pk %}">← Voltar para a turma</a>
+  {% if classroom %}
+    <a class="back-link" href="{% url 'classroom_detail' classroom.pk %}">← Voltar para a turma</a>
+  {% else %}
+    <a class="back-link" href="{% url 'ranking' %}">← Voltar para o ranking</a>
+  {% endif %}
   <section class="welcome">
     <div>
-      <div class="eyebrow">COLEÇÃO · {{ classroom.name }}</div>
+      <div class="eyebrow">COLEÇÃO{% if classroom %} · {{ classroom.name }}{% else %} · RANKING{% endif %}</div>
       <h1>{{ student.username }}</h1>
       <p>Cartas conquistadas por este aluno.</p>
     </div>

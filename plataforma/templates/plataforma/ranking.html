@@ -18,6 +18,11 @@
         <span class="ranking-points">
           <strong>{{ student.total_points }}</strong> pontos
         </span>
+        <a
+          class="button button-small ranking-collection-link"
+          href="{% url 'ranking_student_collection' student.user_id %}"
+          aria-label="Ver coleção de {{ student.user.username }}"
+        >Coleção</a>
       </article>
     {% empty %}
       <div class="panel empty-state"><p>Ainda não há alunos no ranking.</p></div>

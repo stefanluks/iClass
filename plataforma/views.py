@@ -107,6 +107,35 @@ def ranking(request):
     return render(request, "plataforma/ranking.html", {"students": students})
 
 
+def student_collection_inventory(student):
+    return (
+        CardInstance.objects.filter(owner=student, is_sold=False)
+        .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
+        .select_related("definition")
+    )
+
+
+@login_required
+@never_cache
+def ranking_student_collection(request, student_id):
+    profile = get_object_or_404(
+        Profile.objects.select_related("user"),
+        user_id=student_id,
+        role=Profile.Role.STUDENT,
+        user__is_active=True,
+        user__is_staff=False,
+    )
+    return render(
+        request,
+        "plataforma/student_collection.html",
+        {
+            "classroom": None,
+            "student": profile.user,
+            "inventory": student_collection_inventory(profile.user),
+        },
+    )
+
+
 @login_required
 def available_cards(request):
     if not (
@@ -239,18 +268,13 @@ def student_classroom_collection(request, classroom_id, student_id):
         student__is_active=True,
         student__is_staff=False,
     )
-    inventory = (
-        CardInstance.objects.filter(owner=enrollment.student, is_sold=False)
-        .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
-        .select_related("definition")
-    )
     return render(
         request,
         "plataforma/student_collection.html",
         {
             "classroom": classroom,
             "student": enrollment.student,
-            "inventory": inventory,
+            "inventory": student_collection_inventory(enrollment.student),
         },
     )
 
