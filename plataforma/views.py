@@ -667,6 +667,7 @@ def collection(request, gift_form=None, gift_modal_open=False):
                     "can_afford": request.user.profile.points >= price,
                 }
                 for size, price in PACK_POINT_PRICES.items()
+                if size != 10
             ],
             "gift_form": gift_form or CardGiftForm(user=request.user),
             "gift_modal_open": gift_modal_open,
