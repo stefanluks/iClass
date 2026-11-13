@@ -74,6 +74,9 @@ p { color: var(--muted); line-height: 1.65; }
 .button-quiet:hover { background: #e8e5fb; color: var(--violet-dark); }
 .button-gold { background: #b9811b; }
 .button-gold:hover { background: #97650c; }
+.teacher-actions { flex-wrap: wrap; }
+.teacher-action { gap: 8px; padding: 0 16px; }
+.teacher-action-icon { width: 18px; height: 18px; flex: 0 0 auto; fill: currentColor; }
 .welcome { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 10px 0 36px; }
 .welcome p { margin-bottom: 0; }
 .stat { min-width: 110px; display: grid; justify-items: center; padding: 13px 20px; border: 1px solid #e8ddbd; border-radius: 16px; background: #fffaf0; color: #996914; }
