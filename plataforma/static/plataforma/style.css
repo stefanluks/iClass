@@ -35,6 +35,15 @@ button, input, textarea, select { font: inherit; }
 .topbar nav { gap: 8px; color: var(--muted); font-size: 14px; }
 .topbar nav > a:not(.button) { padding: 10px 13px; border-radius: 9px; color: #55458d; font-weight: 600; transition: background .15s ease, color .15s ease; }
 .topbar nav > a:not(.button):hover { background: #f2edff; color: #5423b7; }
+.nav-dropdown { position: relative; }
+.nav-dropdown > summary { display: inline-flex; align-items: center; gap: 8px; padding: 10px 13px; border-radius: 9px; color: #55458d; font-weight: 600; cursor: pointer; list-style: none; transition: background .15s ease, color .15s ease; }
+.nav-dropdown > summary::-webkit-details-marker { display: none; }
+.nav-dropdown > summary::after { width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; content: ""; transform: translateY(-2px) rotate(45deg); transition: transform .15s ease; }
+.nav-dropdown[open] > summary::after { transform: translateY(2px) rotate(225deg); }
+.nav-dropdown > summary:hover, .nav-dropdown > summary:focus-visible { background: #f2edff; color: #5423b7; }
+.nav-dropdown-menu { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: grid; min-width: 190px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--shadow); }
+.nav-dropdown-menu a { padding: 10px 12px; border-radius: 8px; color: #55458d; font-weight: 600; white-space: nowrap; }
+.nav-dropdown-menu a:hover, .nav-dropdown-menu a:focus-visible { background: #f2edff; color: #5423b7; }
 .profile-nav-link { display: inline-flex; align-items: center; gap: 7px; }
 .avatar-sprite { display: inline-block; flex: 0 0 auto; overflow: hidden; border-radius: 50%; background-position: center; background-repeat: no-repeat; background-size: cover; }
 .avatar-sprite-0 { background-image: url("../assets/avatars/avatar-0.png"); }
@@ -384,7 +393,7 @@ input:focus, textarea:focus, select:focus { border-color: #968be8; box-shadow: 0
   .brand { padding: 4px 5px; }
   .brand-logo { width: 105px; height: 42px; }
   .topbar nav { gap: 3px; font-size: 13px; }
-  .topbar nav > a:not(.button), .nav-link { padding: 9px 8px; }
+  .topbar nav > a:not(.button), .topbar nav .nav-dropdown > summary, .nav-link { padding: 9px 8px; }
   .profile-nav-link { gap: 4px; }
   .avatar-choice { flex-basis: 78px; }
   .avatar-choice-image { width: 54px; height: 54px; }
