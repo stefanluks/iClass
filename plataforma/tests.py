@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
 from django.test import Client, TestCase
 from django.urls import reverse
@@ -14,6 +15,8 @@ from .models import (
     Profile,
     ShopItem,
     ShopItemPurchase,
+    SpecialEvent,
+    SpecialEventSubmission,
     Spin,
     StudentSubmission,
     TradingOffer,
@@ -246,6 +249,263 @@ class PlatformSecurityTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertTrue(Activity.objects.filter(classroom=classroom).exists())
+
+    def test_teacher_can_create_a_special_event(self):
+        self.client.force_login(self.teacher)
+
+        response = self.client.post(
+            reverse("create_special_event"),
+            {
+                "title": "Mostra de projetos",
+                "description": "Apresentem o projeto em grupo.",
+                "max_points": 25,
+            },
+        )
+
+        event = SpecialEvent.objects.get(title="Mostra de projetos")
+        self.assertRedirects(
+            response, reverse("special_event_detail", args=(event.pk,))
+        )
+        self.assertEqual(event.teacher, self.teacher)
+        self.assertEqual(event.max_points, 25)
+        self.assertContains(self.client.get(reverse("home")), "Mostra de projetos")
+
+    def test_special_event_is_visible_to_class_students_and_accepts_cross_class_groups_once(self):
+        event = SpecialEvent.objects.create(
+            teacher=self.teacher,
+            title="Mostra de projetos",
+            description="Apresentem o projeto.",
+        )
+        other_teacher = self.make_user("anotherteacher")
+        other_teacher.profile.role = Profile.Role.TEACHER
+        other_teacher.profile.save(update_fields=("role",))
+        other_classroom = Classroom.objects.create(teacher=other_teacher, name="Outra turma")
+        other_student = self.make_user("otherstudent")
+        Enrollment.objects.create(classroom=other_classroom, student=other_student)
+
+        self.client.force_login(self.student)
+        home_response = self.client.get(reverse("home"))
+        self.assertContains(home_response, reverse("special_event_detail", args=(event.pk,)))
+        self.assertContains(home_response, "EVENTO ESPECIAL")
+        event_page = self.client.get(reverse("special_event_detail", args=(event.pk,)))
+        self.assertContains(event_page, "Buscar integrantes do grupo")
+        self.assertContains(
+            event_page, reverse("search_special_event_members")
+        )
+        self.assertNotContains(event_page, "<select")
+        search_response = self.client.get(
+            reverse("search_special_event_members"), {"q": "otherstudent"}
+        )
+        self.assertEqual(
+            search_response.json()["results"],
+            [{"id": other_student.pk, "username": "otherstudent"}],
+        )
+        response = self.client.post(
+            reverse("submit_special_event", args=(event.pk,)),
+            {
+                "attachment": SimpleUploadedFile(
+                    "apresentacao.pdf", b"%PDF-1.4\nArquivo do grupo"
+                ),
+                "members": [str(other_student.pk)],
+            },
+        )
+
+        submission = SpecialEventSubmission.objects.get(event=event)
+        self.assertRedirects(response, reverse("special_event_detail", args=(event.pk,)))
+        self.assertEqual(
+            set(submission.members.values_list("pk", flat=True)),
+            {self.student.pk, other_student.pk},
+        )
+        self.assertTrue(submission.attachment.name.endswith(".pdf"))
+        self.client.force_login(self.teacher)
+        teacher_attachment_response = self.client.get(
+            reverse("special_event_submission_attachment", args=(submission.pk,))
+        )
+        self.assertEqual(teacher_attachment_response.status_code, 200)
+        self.client.force_login(other_student)
+        self.assertContains(
+            self.client.get(reverse("special_event_detail", args=(event.pk,))),
+            "Baixar documento do grupo",
+        )
+        attachment_response = self.client.get(
+            reverse("special_event_submission_attachment", args=(submission.pk,))
+        )
+        self.assertEqual(attachment_response.status_code, 200)
+        self.assertEqual(attachment_response["Content-Type"], "application/pdf")
+        another_student = self.make_user("thirdstudent")
+        Enrollment.objects.create(classroom=other_classroom, student=another_student)
+        duplicate_response = self.client.post(
+            reverse("submit_special_event", args=(event.pk,)),
+            {
+                "attachment": SimpleUploadedFile(
+                    "segunda-entrega.pdf", b"%PDF-1.4\nOutra entrega"
+                ),
+                "members": [str(another_student.pk)],
+            },
+        )
+        self.assertEqual(SpecialEventSubmission.objects.filter(event=event).count(), 1)
+        self.assertRedirects(
+            duplicate_response, reverse("special_event_detail", args=(event.pk,))
+        )
+
+    def test_special_event_requires_a_pdf_or_docx_attachment(self):
+        event = SpecialEvent.objects.create(
+            teacher=self.teacher,
+            title="Evento com documento",
+            description="Envie o documento do grupo.",
+        )
+        other_student = self.make_user("documentteammate")
+        Enrollment.objects.create(classroom=self.classroom, student=other_student)
+        self.client.force_login(self.student)
+
+        response = self.client.post(
+            reverse("submit_special_event", args=(event.pk,)),
+            {
+                "attachment": SimpleUploadedFile("resposta.txt", b"Somente texto"),
+                "members": [str(other_student.pk)],
+            },
+        )
+
+        self.assertRedirects(response, reverse("special_event_detail", args=(event.pk,)))
+        self.assertFalse(SpecialEventSubmission.objects.filter(event=event).exists())
+
+    def test_teacher_can_approve_special_event_and_award_points_to_every_group_member_once(self):
+        event = SpecialEvent.objects.create(
+            teacher=self.teacher,
+            title="Evento com nota",
+            description="Entrega em grupo.",
+            max_points=20,
+        )
+        teammate = self.make_user("gradedteammate")
+        submission = SpecialEventSubmission.objects.create(
+            event=event,
+            submitted_by=self.student,
+        )
+        submission.members.set((self.student, teammate))
+        self.client.force_login(self.teacher)
+
+        self.assertContains(
+            self.client.get(reverse("special_event_detail", args=(event.pk,))),
+            "Pontos (0–20)",
+        )
+        url = reverse("grade_special_event_submission", args=(submission.pk,))
+        payload = {"action": "approve", "points_awarded": 17, "feedback": "Ótimo trabalho."}
+
+        response = self.client.post(url, payload)
+        duplicate_response = self.client.post(url, payload)
+
+        self.assertRedirects(response, reverse("special_event_detail", args=(event.pk,)))
+        self.assertRedirects(
+            duplicate_response, reverse("special_event_detail", args=(event.pk,))
+        )
+        submission.refresh_from_db()
+        self.student.profile.refresh_from_db()
+        teammate.profile.refresh_from_db()
+        self.assertEqual(submission.status, SpecialEventSubmission.Status.APPROVED)
+        self.assertEqual(submission.points_awarded, 17)
+        for profile in (self.student.profile, teammate.profile):
+            self.assertEqual(profile.points, 17)
+            self.assertEqual(profile.coins, 17)
+            self.assertEqual(profile.total_points, 17)
+
+    def test_teacher_cannot_award_more_than_special_event_maximum(self):
+        event = SpecialEvent.objects.create(
+            teacher=self.teacher,
+            title="Evento limitado",
+            description="Entrega em grupo.",
+            max_points=6,
+        )
+        submission = SpecialEventSubmission.objects.create(
+            event=event,
+            submitted_by=self.student,
+        )
+        submission.members.add(self.student)
+        self.client.force_login(self.teacher)
+
+        response = self.client.post(
+            reverse("grade_special_event_submission", args=(submission.pk,)),
+            {"action": "approve", "points_awarded": 7},
+        )
+
+        self.assertRedirects(response, reverse("special_event_detail", args=(event.pk,)))
+        submission.refresh_from_db()
+        self.student.profile.refresh_from_db()
+        self.assertEqual(submission.status, SpecialEventSubmission.Status.PENDING)
+        self.assertEqual(self.student.profile.points, 0)
+
+    def test_other_teacher_cannot_grade_special_event_submission(self):
+        event = SpecialEvent.objects.create(
+            teacher=self.teacher,
+            title="Evento privado",
+            description="Entrega em grupo.",
+        )
+        submission = SpecialEventSubmission.objects.create(
+            event=event,
+            submitted_by=self.student,
+        )
+        submission.members.add(self.student)
+        other_teacher = self.make_user("unrelatedteacher")
+        other_teacher.profile.role = Profile.Role.TEACHER
+        other_teacher.profile.save(update_fields=("role",))
+        self.client.force_login(other_teacher)
+
+        response = self.client.post(
+            reverse("grade_special_event_submission", args=(submission.pk,)),
+            {"action": "approve", "points_awarded": 10},
+        )
+
+        self.assertEqual(response.status_code, 404)
+        submission.refresh_from_db()
+        self.assertEqual(submission.status, SpecialEventSubmission.Status.PENDING)
+
+    def test_rejecting_special_event_submission_does_not_award_points(self):
+        event = SpecialEvent.objects.create(
+            teacher=self.teacher,
+            title="Evento reprovado",
+            description="Entrega em grupo.",
+        )
+        teammate = self.make_user("rejectedteammate")
+        submission = SpecialEventSubmission.objects.create(
+            event=event,
+            submitted_by=self.student,
+        )
+        submission.members.set((self.student, teammate))
+        self.client.force_login(self.teacher)
+
+        self.client.post(
+            reverse("grade_special_event_submission", args=(submission.pk,)),
+            {"action": "reject", "points_awarded": 10},
+        )
+
+        submission.refresh_from_db()
+        self.student.profile.refresh_from_db()
+        teammate.profile.refresh_from_db()
+        self.assertEqual(submission.status, SpecialEventSubmission.Status.REJECTED)
+        self.assertEqual(submission.points_awarded, 0)
+        self.assertEqual(self.student.profile.points, 0)
+        self.assertEqual(teammate.profile.points, 0)
+
+    def test_student_outside_teachers_classes_cannot_open_or_submit_special_event(self):
+        event = SpecialEvent.objects.create(
+            teacher=self.teacher,
+            title="Evento restrito",
+            description="Apenas para as turmas do professor.",
+        )
+        outsider = self.make_user("outsider")
+        self.client.force_login(outsider)
+
+        self.assertEqual(
+            self.client.get(reverse("special_event_detail", args=(event.pk,))).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                reverse("submit_special_event", args=(event.pk,)),
+                {"answer": "Resposta", "members": ""},
+            ).status_code,
+            403,
+        )
+        self.assertFalse(SpecialEventSubmission.objects.filter(event=event).exists())
 
     def test_staff_user_can_create_and_open_a_classroom_from_the_platform(self):
         admin = self.make_user("admin")

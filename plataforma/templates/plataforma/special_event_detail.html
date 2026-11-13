@@ -1,0 +1,251 @@
+{% extends "plataforma/base.html" %}
+{% block title %}{{ event.title }}{% endblock %}
+{% block content %}
+  <a class="back-link" href="{% url 'home' %}">← Voltar ao início</a>
+  <section class="panel activity-panel special-event-panel">
+    <div class="eyebrow">EVENTO ESPECIAL · ENTREGA EM GRUPO · ATÉ {{ event.max_points }} PONTOS</div>
+    <h1>{{ event.title }}</h1>
+    <p class="preserve-lines">{{ event.description }}</p>
+  </section>
+
+  {% if is_teacher %}
+    <div class="section-heading"><h2>Entregas dos grupos</h2></div>
+    <div class="stack">
+      {% for submission in submissions %}
+        <article class="panel special-event-submission">
+          <div class="submission-heading">
+            <div>
+              <h3>Entrega de {{ submission.submitted_by.username }}</h3>
+              <span class="submission-date">{{ submission.submitted_at|date:"d/m/Y H:i" }}</span>
+            </div>
+          </div>
+          <h4>Integrantes do grupo</h4>
+          <ul class="special-event-members">
+            {% for member in submission.members.all %}
+              <li>{{ member.username }}{% if member.pk == submission.submitted_by_id %} (entregou){% endif %}</li>
+            {% endfor %}
+          </ul>
+          {% if submission.attachment %}
+            <a
+              class="button button-small button-quiet submission-file-link"
+              href="{% url 'special_event_submission_attachment' submission.pk %}"
+            >Baixar documento do grupo</a>
+          {% endif %}
+          {% if submission.answer %}
+            <p class="preserve-lines">{{ submission.answer }}</p>
+          {% endif %}
+          {% if submission.status == "pending" %}
+            <form
+              action="{% url 'grade_special_event_submission' submission.pk %}"
+              method="post"
+              class="grade-form"
+            >
+              {% csrf_token %}
+              <div class="field">
+                <label for="points-{{ submission.pk }}">Pontos (0–{{ event.max_points }})</label>
+                <input
+                  id="points-{{ submission.pk }}"
+                  type="number"
+                  name="points_awarded"
+                  min="0"
+                  max="{{ event.max_points }}"
+                >
+              </div>
+              <div class="field">
+                <label for="feedback-{{ submission.pk }}">Comentário</label>
+                <textarea
+                  id="feedback-{{ submission.pk }}"
+                  name="feedback"
+                  rows="2"
+                  maxlength="500"
+                ></textarea>
+              </div>
+              <div class="actions">
+                <button class="button button-small grade-action grade-action-approve" type="submit" name="action" value="approve">Aprovar</button>
+                <button class="button button-small grade-action grade-action-reject" type="submit" name="action" value="reject">Reprovar</button>
+              </div>
+            </form>
+          {% else %}
+            <p class="help-text submission-feedback">
+              {{ submission.get_status_display }} · Pontuação concedida: {{ submission.points_awarded }} de {{ event.max_points }}{% if submission.feedback %} · {{ submission.feedback }}{% endif %}
+            </p>
+          {% endif %}
+        </article>
+      {% empty %}
+        <div class="panel empty-state"><p>Nenhum grupo enviou uma entrega ainda.</p></div>
+      {% endfor %}
+    </div>
+  {% elif submission %}
+    <section class="panel submission-card">
+      <div class="submission-heading">
+        <h2>Entrega do seu grupo</h2>
+        <span class="status status-{{ submission.status }}">{{ submission.get_status_display }}</span>
+      </div>
+      <h3>Integrantes</h3>
+      <ul class="special-event-members">
+        {% for member in submission.members.all %}
+          <li>{{ member.username }}{% if member.pk == submission.submitted_by_id %} (entregou){% endif %}</li>
+        {% endfor %}
+      </ul>
+      {% if submission.attachment %}
+        <a
+          class="button button-small button-quiet submission-file-link"
+          href="{% url 'special_event_submission_attachment' submission.pk %}"
+        >Baixar documento do grupo</a>
+      {% endif %}
+      {% if submission.answer %}
+        <p class="preserve-lines">{{ submission.answer }}</p>
+      {% endif %}
+      {% if submission.status == "pending" %}
+        <p>Seu professor ainda vai corrigir a entrega.</p>
+      {% else %}
+        <p>{{ submission.points_awarded }} de {{ event.max_points }} pontos</p>
+        {% if submission.feedback %}<p class="help-text">{{ submission.feedback }}</p>{% endif %}
+      {% endif %}
+    </section>
+  {% else %}
+    <section class="panel form-panel form-panel-wide special-event-form">
+      <h2>Enviar a entrega do grupo</h2>
+      <form
+        action="{% url 'submit_special_event' event.pk %}"
+        method="post"
+        enctype="multipart/form-data"
+        id="special-event-submission-form"
+      >
+        {% csrf_token %}
+        {% for field in form %}
+          {% if field.name == "members" %}
+            <div class="field member-picker" data-search-url="{% url 'search_special_event_members' %}">
+              <label for="special-event-member-search">Buscar integrantes do grupo</label>
+              <input
+                id="special-event-member-search"
+                type="search"
+                autocomplete="off"
+                aria-controls="special-event-member-results"
+                aria-expanded="false"
+                placeholder="Digite ao menos 2 caracteres do usuário"
+              >
+              <div class="help-text">{{ field.help_text }}</div>
+              <div
+                class="member-search-results"
+                id="special-event-member-results"
+                aria-live="polite"
+                hidden
+              ></div>
+              <ul
+                class="member-selected-list"
+                id="special-event-selected-members"
+                aria-label="Integrantes selecionados"
+              ></ul>
+              <div id="special-event-member-inputs"></div>
+              {% for error in field.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+            </div>
+          {% else %}
+            <div class="field">
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {% for error in field.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+              {% if field.help_text %}<div class="help-text">{{ field.help_text }}</div>{% endif %}
+            </div>
+          {% endif %}
+        {% endfor %}
+        {% for error in form.non_field_errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+        <button class="button button-gold" type="submit">Enviar entrega do grupo</button>
+      </form>
+    </section>
+    <script>
+      (() => {
+        const picker = document.querySelector(".member-picker");
+        const searchInput = document.getElementById("special-event-member-search");
+        const results = document.getElementById("special-event-member-results");
+        const selectedList = document.getElementById("special-event-selected-members");
+        const selectedInputs = document.getElementById("special-event-member-inputs");
+        const selected = new Map();
+        let searchSequence = 0;
+
+        const closeResults = () => {
+          results.hidden = true;
+          results.replaceChildren();
+          searchInput.setAttribute("aria-expanded", "false");
+        };
+
+        const addMember = (user) => {
+          const id = String(user.id);
+          if (selected.has(id)) return;
+
+          const badge = document.createElement("li");
+          badge.className = "member-selected-badge";
+          const username = document.createElement("span");
+          username.textContent = user.username;
+          const removeButton = document.createElement("button");
+          removeButton.type = "button";
+          removeButton.className = "member-remove-button";
+          removeButton.textContent = "×";
+          removeButton.setAttribute("aria-label", `Remover ${user.username} do grupo`);
+          removeButton.addEventListener("click", () => {
+            const member = selected.get(id);
+            if (!member) return;
+            member.badge.remove();
+            member.input.remove();
+            selected.delete(id);
+          });
+          badge.append(username, removeButton);
+
+          const hiddenInput = document.createElement("input");
+          hiddenInput.type = "hidden";
+          hiddenInput.name = "members";
+          hiddenInput.value = id;
+          selectedInputs.append(hiddenInput);
+          selectedList.append(badge);
+          selected.set(id, { badge, input: hiddenInput });
+          searchInput.value = "";
+          searchInput.focus();
+          closeResults();
+        };
+
+        searchInput.addEventListener("input", async () => {
+          const sequence = ++searchSequence;
+          const query = searchInput.value.trim();
+          if (query.length < 2) {
+            closeResults();
+            return;
+          }
+
+          try {
+            const response = await fetch(
+              `${picker.dataset.searchUrl}?q=${encodeURIComponent(query)}`,
+              { headers: { Accept: "application/json" } }
+            );
+            if (!response.ok) throw new Error("Falha na busca de integrantes.");
+            const data = await response.json();
+            if (sequence !== searchSequence) return;
+
+            results.replaceChildren();
+            const availableUsers = data.results.filter(
+              (user) => !selected.has(String(user.id))
+            );
+            if (availableUsers.length === 0) {
+              results.textContent = "Nenhum aluno encontrado.";
+            } else {
+              availableUsers.forEach((user) => {
+                const option = document.createElement("button");
+                option.type = "button";
+                option.className = "member-search-result";
+                option.textContent = user.username;
+                option.addEventListener("click", () => addMember(user));
+                results.append(option);
+              });
+            }
+            results.hidden = false;
+            searchInput.setAttribute("aria-expanded", "true");
+          } catch {
+            if (sequence !== searchSequence) return;
+            results.textContent = "Não foi possível buscar alunos. Tente novamente.";
+            results.hidden = false;
+            searchInput.setAttribute("aria-expanded", "true");
+          }
+        });
+      })();
+    </script>
+  {% endif %}
+{% endblock %}

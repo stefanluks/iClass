@@ -20,11 +20,34 @@
       </div>
       <div class="actions">
         <a class="button" href="{% url 'create_classroom' %}">+ Criar turma</a>
+        <a class="button button-gold" href="{% url 'create_special_event' %}">+ Evento especial</a>
         <a class="button" href="{% url 'create_card' %}">+ Criar Carta</a>
         <a class="button button-quiet" href="{% url 'create_shop_item' %}">+ Cadastrar item</a>
         <a class="button button-quiet" href="{% url 'teacher_shop' %}">Gerenciar loja</a>
       </div>
     </section>
+    <div class="section-heading"><h2>Seus eventos especiais</h2></div>
+    <div class="grid">
+      {% for event in special_events %}
+        <article class="classroom-card classroom-card-special">
+          <div class="classroom-card-header">
+            <span class="classroom-card-avatar" aria-hidden="true">★</span>
+            <div>
+              <div class="eyebrow">EVENTO ESPECIAL</div>
+              <h3><a href="{% url 'special_event_detail' event.pk %}">{{ event.title }}</a></h3>
+            </div>
+          </div>
+          <div class="classroom-card-content">
+            <p class="classroom-description">{{ event.description|default:"Sem descrição." }}</p>
+            <div class="classroom-card-actions">
+              <a class="button button-small button-gold" href="{% url 'special_event_detail' event.pk %}">Ver entregas</a>
+            </div>
+          </div>
+        </article>
+      {% empty %}
+        <div class="panel empty-state"><p>Você ainda não criou eventos especiais.</p></div>
+      {% endfor %}
+    </div>
     <div class="section-heading"><h2>Suas turmas</h2></div>
     <div class="grid">
       {% for classroom in classrooms %}
@@ -66,7 +89,7 @@
 
     <section>
       <div class="section-heading">
-        <h2>Minhas turmas</h2>
+        <h2>Minhas turmas e eventos especiais</h2>
         <button
           class="button button-small"
           type="button"
@@ -92,9 +115,27 @@
               </div>
             </div>
           </article>
-        {% empty %}
-          <div class="panel empty-state"><p>Você ainda não participa de nenhuma turma.</p></div>
         {% endfor %}
+        {% for event in special_events %}
+          <article class="classroom-card classroom-card-special">
+            <div class="classroom-card-header">
+              <span class="classroom-card-avatar" aria-hidden="true">★</span>
+              <div>
+                <div class="eyebrow">EVENTO ESPECIAL · {{ event.teacher.username }}</div>
+                <h3><a href="{% url 'special_event_detail' event.pk %}">{{ event.title }}</a></h3>
+              </div>
+            </div>
+            <div class="classroom-card-content">
+              <p class="classroom-description">{{ event.description|default:"Confira as instruções do evento." }}</p>
+              <div class="classroom-card-actions">
+                <a class="button button-small button-gold" href="{% url 'special_event_detail' event.pk %}">Enviar entrega</a>
+              </div>
+            </div>
+          </article>
+        {% endfor %}
+        {% if not enrollments and not special_events %}
+          <div class="panel empty-state"><p>Você ainda não participa de nenhuma turma.</p></div>
+        {% endif %}
       </div>
     </section>
     <dialog class="gift-modal join-classroom-modal" id="join-classroom-dialog" aria-labelledby="join-classroom-title">

@@ -23,8 +23,11 @@ from .forms import (
     GradeForm,
     ProfileEditForm,
     ShopItemForm,
+    SpecialEventForm,
+    SpecialEventSubmissionForm,
     StudentRegistrationForm,
     SubmissionForm,
+    special_event_member_queryset,
 )
 from .models import (
     Activity,
@@ -35,6 +38,8 @@ from .models import (
     Profile,
     ShopItem,
     ShopItemPurchase,
+    SpecialEvent,
+    SpecialEventSubmission,
     Spin,
     StudentSubmission,
     TradingOffer,
@@ -53,6 +58,7 @@ from .services import (
     sell_all_cards as sell_all_cards_service,
     sell_card as sell_card_service,
     start_pack_reveal,
+    grade_special_event_submission as grade_special_event_submission_service,
 )
 
 def has_role(user, role):
@@ -86,10 +92,15 @@ def home(request):
         request.user.is_staff or has_role(request.user, Profile.Role.TEACHER)
     ):
         context["classrooms"] = Classroom.objects.filter(teacher=request.user)
+        context["special_events"] = SpecialEvent.objects.filter(teacher=request.user)
     elif request.user.is_authenticated and has_role(request.user, Profile.Role.STUDENT):
         context["enrollments"] = Enrollment.objects.filter(student=request.user).select_related(
             "classroom"
         )
+        context["special_events"] = SpecialEvent.objects.filter(
+            teacher__classrooms__is_active=True,
+            teacher__classrooms__enrollments__student=request.user,
+        ).distinct()
     return render(request, "plataforma/home.html", context)
 
 
@@ -308,6 +319,196 @@ def create_activity(request, classroom_id):
         "form": form,
         "submit_label": "Criar atividade",
     })
+
+
+@teacher_required
+def create_special_event(request):
+    form = SpecialEventForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        event = form.save(commit=False)
+        event.teacher = request.user
+        event.save()
+        messages.success(request, "Evento especial criado.")
+        return redirect("special_event_detail", event_id=event.pk)
+    return render(request, "plataforma/form_page.html", {
+        "title": "Criar evento especial",
+        "form": form,
+        "submit_label": "Criar evento",
+        "help_text": "O evento ficará disponível para os alunos das suas turmas.",
+        "wide_form": True,
+    })
+
+
+@login_required
+def special_event_detail(request, event_id):
+    event = get_object_or_404(
+        SpecialEvent.objects.select_related("teacher"), pk=event_id
+    )
+    teacher_view = (
+        (request.user.is_staff or has_role(request.user, Profile.Role.TEACHER))
+        and event.teacher_id == request.user.pk
+    )
+    student_view = (
+        has_role(request.user, Profile.Role.STUDENT)
+        and (
+            event.teacher.classrooms.filter(
+                is_active=True, enrollments__student=request.user
+            ).exists()
+            or event.submissions.filter(members=request.user).exists()
+        )
+    )
+    if not teacher_view and not student_view:
+        raise PermissionDenied
+
+    context = {"event": event, "is_teacher": teacher_view}
+    if teacher_view:
+        context["submissions"] = event.submissions.select_related(
+            "submitted_by"
+        ).prefetch_related("members")
+    else:
+        submission = event.submissions.filter(members=request.user).prefetch_related(
+            "members"
+        ).first()
+        context["submission"] = submission
+        if submission is None:
+            context["form"] = SpecialEventSubmissionForm(user=request.user)
+    return render(request, "plataforma/special_event_detail.html", context)
+
+
+@student_required
+@require_POST
+def submit_special_event(request, event_id):
+    event = get_object_or_404(SpecialEvent.objects.select_related("teacher"), pk=event_id)
+    if not event.teacher.classrooms.filter(
+        is_active=True, enrollments__student=request.user
+    ).exists():
+        raise PermissionDenied
+
+    form = SpecialEventSubmissionForm(request.POST, request.FILES, user=request.user)
+    if not form.is_valid():
+        errors = [
+            str(error)
+            for field_errors in form.errors.values()
+            for error in field_errors
+        ]
+        messages.error(
+            request,
+            " ".join(errors) if errors else "Revise a entrega antes de enviar.",
+        )
+        return redirect("special_event_detail", event_id=event.pk)
+
+    member_ids = [member.pk for member in form.cleaned_data["members"]]
+    member_ids.append(request.user.pk)
+    submission = None
+    try:
+        with transaction.atomic():
+            locked_event = SpecialEvent.objects.select_for_update().get(pk=event.pk)
+            if SpecialEventSubmission.objects.filter(
+                event=locked_event, members__in=member_ids
+            ).exists():
+                messages.error(
+                    request,
+                    "Um integrante do grupo já enviou uma entrega para este evento.",
+                )
+                return redirect("special_event_detail", event_id=event.pk)
+            submission = SpecialEventSubmission(
+                event=locked_event,
+                submitted_by=request.user,
+                attachment=form.cleaned_data["attachment"],
+            )
+            submission.save()
+            submission.members.set(member_ids)
+    except IntegrityError:
+        if submission and submission.attachment:
+            submission.attachment.delete(save=False)
+        messages.error(
+            request,
+            "Um integrante do grupo já enviou uma entrega para este evento.",
+        )
+        return redirect("special_event_detail", event_id=event.pk)
+
+    messages.success(request, "Entrega do grupo enviada.")
+    return redirect("special_event_detail", event_id=event.pk)
+
+
+@teacher_required
+@require_POST
+def grade_special_event_submission(request, submission_id):
+    submission = get_object_or_404(
+        SpecialEventSubmission.objects.select_related("event"),
+        pk=submission_id,
+        event__teacher=request.user,
+    )
+    form = GradeForm(request.POST)
+    if form.is_valid():
+        try:
+            grade_special_event_submission_service(
+                submission_id=submission.pk,
+                teacher=request.user,
+                action=form.cleaned_data["action"],
+                points_awarded=form.cleaned_data.get("points_awarded"),
+                feedback=form.cleaned_data["feedback"],
+            )
+            messages.success(request, "Entrega do grupo corrigida.")
+        except WorkflowError as error:
+            messages.error(request, str(error))
+    else:
+        messages.error(request, "Dados de correção inválidos.")
+    return redirect("special_event_detail", event_id=submission.event_id)
+
+
+@student_required
+@require_GET
+def search_special_event_members(request):
+    query = request.GET.get("q", "").strip()
+    if len(query) < 2:
+        return JsonResponse({"results": []})
+
+    users = (
+        special_event_member_queryset(request.user)
+        .filter(username__icontains=query)
+        .values("id", "username")[:10]
+    )
+    return JsonResponse({"results": list(users)})
+
+
+@login_required
+@require_GET
+def special_event_submission_attachment(request, submission_id):
+    submission = get_object_or_404(
+        SpecialEventSubmission.objects.select_related("event__teacher"),
+        pk=submission_id,
+    )
+    teacher_view = (
+        (request.user.is_staff or has_role(request.user, Profile.Role.TEACHER))
+        and submission.event.teacher_id == request.user.pk
+    )
+    student_view = (
+        has_role(request.user, Profile.Role.STUDENT)
+        and submission.members.filter(pk=request.user.pk).exists()
+    )
+    if not teacher_view and not student_view:
+        raise PermissionDenied
+    if not submission.attachment:
+        raise PermissionDenied
+
+    extension = Path(submission.attachment.name).suffix.lower()
+    content_types = {
+        ".pdf": "application/pdf",
+        ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    }
+    if extension not in content_types:
+        raise PermissionDenied
+
+    response = FileResponse(
+        submission.attachment.open("rb"),
+        as_attachment=True,
+        filename=f"entrega{extension}",
+        content_type=content_types[extension],
+    )
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 @login_required

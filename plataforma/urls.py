@@ -39,6 +39,36 @@ urlpatterns = [
         views.create_activity,
         name="create_activity",
     ),
+    path(
+        "eventos/criar/",
+        views.create_special_event,
+        name="create_special_event",
+    ),
+    path(
+        "eventos/<int:event_id>/",
+        views.special_event_detail,
+        name="special_event_detail",
+    ),
+    path(
+        "eventos/<int:event_id>/enviar/",
+        views.submit_special_event,
+        name="submit_special_event",
+    ),
+    path(
+        "eventos/respostas/<int:submission_id>/corrigir/",
+        views.grade_special_event_submission,
+        name="grade_special_event_submission",
+    ),
+    path(
+        "eventos/buscar-integrantes/",
+        views.search_special_event_members,
+        name="search_special_event_members",
+    ),
+    path(
+        "eventos/respostas/<int:submission_id>/arquivo/",
+        views.special_event_submission_attachment,
+        name="special_event_submission_attachment",
+    ),
     path("atividades/<int:activity_id>/", views.activity_detail, name="activity_detail"),
     path(
         "atividades/<int:activity_id>/enviar/",

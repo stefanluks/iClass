@@ -15,6 +15,14 @@ def submission_upload_path(instance, filename):
     )
 
 
+def special_event_submission_upload_path(instance, filename):
+    extension = Path(filename).suffix.lower()
+    return (
+        f"submissions/special_event_{instance.event_id}/"
+        f"student_{instance.submitted_by_id}/{uuid.uuid4().hex}{extension}"
+    )
+
+
 def profile_avatar_upload_path(instance, filename):
     extension = Path(filename).suffix.lower()
     return f"profile_avatars/user_{instance.user_id}/{uuid.uuid4().hex}{extension}"
@@ -116,6 +124,59 @@ class Activity(models.Model):
 
     def __str__(self):
         return f"{self.title} — {self.classroom.name}"
+
+
+class SpecialEvent(models.Model):
+    teacher = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="special_events"
+    )
+    title = models.CharField(max_length=160)
+    description = models.TextField()
+    max_points = models.PositiveIntegerField(default=10)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return self.title
+
+
+class SpecialEventSubmission(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pendente"
+        APPROVED = "approved", "Aprovada"
+        REJECTED = "rejected", "Reprovada"
+
+    event = models.ForeignKey(SpecialEvent, on_delete=models.CASCADE, related_name="submissions")
+    submitted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="special_event_submissions",
+    )
+    members = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, related_name="special_event_memberships"
+    )
+    answer = models.TextField(max_length=5000, blank=True, default="")
+    attachment = models.FileField(
+        upload_to=special_event_submission_upload_path, blank=True
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    points_awarded = models.PositiveIntegerField(default=0)
+    feedback = models.CharField(max_length=500, blank=True)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["event", "submitted_by"], name="one_special_event_submission_per_student"
+            ),
+        ]
+        ordering = ["submitted_at"]
+
+    def __str__(self):
+        return f"{self.submitted_by.username} — {self.event.title}"
 
 
 class StudentSubmission(models.Model):

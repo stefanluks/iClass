@@ -16,6 +16,7 @@ from .models import (
     Classroom,
     Profile,
     ShopItem,
+    SpecialEvent,
     Spin,
     StudentSubmission,
     TradingOffer,
@@ -147,6 +148,65 @@ class ActivityForm(forms.ModelForm):
         return points
 
 
+class SpecialEventForm(forms.ModelForm):
+    class Meta:
+        model = SpecialEvent
+        fields = ("title", "description", "max_points")
+        labels = {
+            "title": "Título",
+            "description": "Descrição",
+            "max_points": "Pontuação máxima",
+        }
+        widgets = {
+            "description": forms.Textarea(attrs={"rows": 5}),
+            "max_points": forms.NumberInput(attrs={"min": 1, "max": 1000}),
+        }
+
+    def clean_max_points(self):
+        points = self.cleaned_data["max_points"]
+        if not 1 <= points <= 1000:
+            raise forms.ValidationError("A pontuação máxima deve ficar entre 1 e 1000.")
+        return points
+
+
+def special_event_member_queryset(user):
+    return (
+        User.objects.filter(
+            profile__role=Profile.Role.STUDENT,
+            enrollments__classroom__is_active=True,
+            is_active=True,
+            is_staff=False,
+        )
+        .exclude(pk=user.pk)
+        .order_by("username")
+        .distinct()
+    )
+
+
+class SpecialEventSubmissionForm(forms.Form):
+    attachment = forms.FileField(
+        label="Documento do grupo",
+        widget=forms.ClearableFileInput(attrs={"accept": ".pdf,.docx"}),
+    )
+    members = forms.ModelMultipleChoiceField(
+        queryset=User.objects.none(),
+        required=True,
+        label="Integrantes do grupo",
+        help_text="Selecione ao menos um colega. Você será incluído automaticamente e os demais podem ser de qualquer turma.",
+        widget=forms.SelectMultiple(attrs={"size": 8}),
+    )
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["members"].queryset = special_event_member_queryset(user)
+
+    def clean_attachment(self):
+        attachment = self.cleaned_data["attachment"]
+        if attachment.size > MAX_SUBMISSION_FILE_SIZE:
+            raise forms.ValidationError("O arquivo deve ter no máximo 15 MB.")
+        return validate_document_attachment(attachment)
+
+
 class SubmissionForm(forms.ModelForm):
     answer = forms.CharField(
         required=False,
@@ -209,28 +269,36 @@ class SubmissionForm(forms.ModelForm):
             finally:
                 attachment.seek(0)
         elif self.activity.answer_type == Activity.AnswerType.DOCUMENT:
-            if extension == ".pdf":
-                if not attachment.read(5).startswith(b"%PDF-"):
-                    raise forms.ValidationError("O arquivo não parece ser um PDF válido.")
-            elif extension == ".docx":
-                try:
-                    with zipfile.ZipFile(attachment) as document:
-                        entries = document.infolist()
-                        if (
-                            len(entries) > 2000
-                            or sum(entry.file_size for entry in entries) > 100 * 1024 * 1024
-                            or "[Content_Types].xml" not in document.namelist()
-                            or "word/document.xml" not in document.namelist()
-                        ):
-                            raise forms.ValidationError("O arquivo DOCX é inválido.")
-                        if document.testzip() is not None:
-                            raise forms.ValidationError("O arquivo DOCX está corrompido.")
-                except (zipfile.BadZipFile, OSError, RuntimeError) as error:
-                    raise forms.ValidationError("O arquivo não parece ser um DOCX válido.") from error
-            else:
-                raise forms.ValidationError("Envie um documento PDF ou DOCX.")
-            attachment.seek(0)
+            return validate_document_attachment(attachment)
         return attachment
+
+
+def validate_document_attachment(attachment):
+    extension = Path(attachment.name).suffix.lower()
+    try:
+        if extension == ".pdf":
+            if not attachment.read(5).startswith(b"%PDF-"):
+                raise forms.ValidationError("O arquivo não parece ser um PDF válido.")
+        elif extension == ".docx":
+            try:
+                with zipfile.ZipFile(attachment) as document:
+                    entries = document.infolist()
+                    if (
+                        len(entries) > 2000
+                        or sum(entry.file_size for entry in entries) > 100 * 1024 * 1024
+                        or "[Content_Types].xml" not in document.namelist()
+                        or "word/document.xml" not in document.namelist()
+                    ):
+                        raise forms.ValidationError("O arquivo DOCX é inválido.")
+                    if document.testzip() is not None:
+                        raise forms.ValidationError("O arquivo DOCX está corrompido.")
+            except (zipfile.BadZipFile, OSError, RuntimeError) as error:
+                raise forms.ValidationError("O arquivo não parece ser um DOCX válido.") from error
+        else:
+            raise forms.ValidationError("Envie um documento PDF ou DOCX.")
+    finally:
+        attachment.seek(0)
+    return attachment
 
 
 class GradeForm(forms.Form):

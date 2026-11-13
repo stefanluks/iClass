@@ -16,6 +16,7 @@ from .models import (
     Profile,
     ShopItem,
     ShopItemPurchase,
+    SpecialEventSubmission,
     Spin,
     StudentSubmission,
     TradingOffer,
@@ -57,6 +58,48 @@ def approve_submission(*, submission_id, teacher, action, points_awarded, feedba
             )
         elif action == "reject":
             submission.status = StudentSubmission.Status.REJECTED
+            submission.points_awarded = 0
+        else:
+            raise WorkflowError("Ação de correção inválida.")
+
+        submission.feedback = feedback
+        submission.reviewed_at = timezone.now()
+        submission.save(
+            update_fields=("status", "points_awarded", "feedback", "reviewed_at")
+        )
+        return submission
+
+
+def grade_special_event_submission(
+    *, submission_id, teacher, action, points_awarded, feedback
+):
+    with transaction.atomic():
+        submission = (
+            SpecialEventSubmission.objects.select_for_update()
+            .select_related("event__teacher")
+            .get(pk=submission_id)
+        )
+        if submission.event.teacher_id != teacher.pk:
+            raise PermissionDenied
+        if submission.status != SpecialEventSubmission.Status.PENDING:
+            raise WorkflowError("Esta entrega já foi corrigida.")
+
+        if action == "approve":
+            if points_awarded is None or not 0 <= points_awarded <= submission.event.max_points:
+                raise WorkflowError("A pontuação precisa estar dentro do limite do evento.")
+            submission.status = SpecialEventSubmission.Status.APPROVED
+            submission.points_awarded = points_awarded
+            member_ids = submission.members.values_list("pk", flat=True)
+            Profile.objects.filter(
+                user_id__in=member_ids,
+                role=Profile.Role.STUDENT,
+            ).update(
+                points=F("points") + points_awarded,
+                coins=F("coins") + points_awarded,
+                total_points=F("total_points") + points_awarded,
+            )
+        elif action == "reject":
+            submission.status = SpecialEventSubmission.Status.REJECTED
             submission.points_awarded = 0
         else:
             raise WorkflowError("Ação de correção inválida.")
