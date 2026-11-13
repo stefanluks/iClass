@@ -253,6 +253,11 @@ input:focus, textarea:focus, select:focus { border-color: #968be8; box-shadow: 0
 .form-panel h1 { margin-bottom: 12px; font-size: 34px; }
 .form-panel h2 { margin-bottom: 18px; }
 .field { margin: 16px 0; }
+.card-pack-form-row { margin: 16px 0; padding: 18px; border: 1px solid var(--line); border-radius: 12px; }
+.card-pack-form-row legend { padding: 0 6px; font-weight: 700; }
+.card-pack-form-row .field:first-of-type { margin-top: 6px; }
+.card-pack-form-row .button { margin-top: 4px; }
+.card-pack-form-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .field label { display: block; margin-bottom: 7px; color: var(--ink); font-size: 13px; font-weight: 700; }
 .field input[type="checkbox"] { width: 20px; min-height: 20px; }
 .avatar-field { min-width: 0; max-width: 100%; }

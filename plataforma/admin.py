@@ -7,6 +7,7 @@ from .models import (
     CardDefinition,
     CardGift,
     CardInstance,
+    CardPack,
     Classroom,
     Enrollment,
     Profile,
@@ -64,9 +65,15 @@ class StudentSubmissionAdmin(admin.ModelAdmin):
 
 @admin.register(CardDefinition)
 class CardDefinitionAdmin(admin.ModelAdmin):
-    list_display = ("name", "rarity", "uploaded_image", "created_by", "created_at")
-    list_filter = ("rarity",)
+    list_display = ("name", "pack", "rarity", "uploaded_image", "created_by", "created_at")
+    list_filter = ("pack", "rarity")
     search_fields = ("name", "description")
+
+
+@admin.register(CardPack)
+class CardPackAdmin(admin.ModelAdmin):
+    list_display = ("name", "created_by", "created_at")
+    search_fields = ("name",)
 
 
 @admin.register(CardInstance)

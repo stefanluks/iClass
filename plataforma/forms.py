@@ -13,6 +13,7 @@ from .models import (
     Activity,
     CardDefinition,
     CardInstance,
+    CardPack,
     Classroom,
     Profile,
     ShopItem,
@@ -345,6 +346,13 @@ class CardDefinitionForm(forms.ModelForm):
 
     def clean_uploaded_image(self):
         return validate_catalog_image(self.cleaned_data.get("uploaded_image"))
+
+
+class CardPackForm(forms.ModelForm):
+    class Meta:
+        model = CardPack
+        fields = ("name",)
+        labels = {"name": "Nome da coleção"}
 
 
 class ShopItemForm(forms.ModelForm):

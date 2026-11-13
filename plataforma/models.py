@@ -222,6 +222,13 @@ class CardDefinition(models.Model):
         blank=True,
         related_name="created_cards",
     )
+    pack = models.ForeignKey(
+        "CardPack",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="cards",
+    )
     name = models.CharField(max_length=100)
     description = models.CharField(max_length=240)
     rarity = models.CharField(max_length=2, choices=Rarity.choices)
@@ -234,6 +241,24 @@ class CardDefinition(models.Model):
 
     def __str__(self):
         return f"{self.name} [{self.rarity}]"
+
+
+class CardPack(models.Model):
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="created_card_packs",
+    )
+    name = models.CharField(max_length=100)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self):
+        return self.name
 
 
 class SpinRelease(models.Model):

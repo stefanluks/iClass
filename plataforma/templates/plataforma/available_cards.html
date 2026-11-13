@@ -9,38 +9,42 @@
       <p>Confira todas as cartas que podem fazer parte das coleções.</p>
     </div>
   </section>
-  <section aria-label="Todas as cartas">
-    <div class="card-grid">
-      {% for card in cards %}
-        <article class="available-card{% if card.rarity == 'S+' %} available-card-rarity-s-plus{% else %} available-card-rarity-{{ card.rarity|lower }}{% endif %}" tabindex="0">
-          {% if card.uploaded_image %}
-            <img
-              class="card-art"
-              src="{{ card.uploaded_image.url }}"
-              alt="{{ card.name }} — raridade {{ card.rarity }}"
-              loading="lazy"
-            >
-          {% elif card.image %}
-            <img
-              class="card-art"
-              src="{% static card.image %}"
-              alt="{{ card.name }} — raridade {{ card.rarity }}"
-              loading="lazy"
-            >
-          {% else %}
-            <div class="available-card-placeholder" role="img" aria-label="Imagem não disponível para {{ card.name }}"></div>
-          {% endif %}
-          <div class="available-card-value">
-            <svg class="coin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <circle cx="12" cy="12" r="9"></circle>
-              <path d="M15.5 8.5c-.7-.6-1.6-.9-2.7-.9-1.5 0-2.5.7-2.5 1.8 0 2.8 5.4 1.1 5.4 4 0 1.2-1.1 2-2.8 2-1.1 0-2.2-.4-3-1.1M12 5.7v12.6"></path>
-            </svg>
-            <strong>{{ card.coin_value }}</strong> moedas
-          </div>
-        </article>
-      {% empty %}
-        <div class="panel empty-state"><p>Ainda não há cartas disponíveis.</p></div>
-      {% endfor %}
-    </div>
-  </section>
+  {% if not has_cards %}
+    <div class="panel empty-state"><p>Ainda não há cartas disponíveis.</p></div>
+  {% endif %}
+  {% for section in sections %}
+    <section aria-label="Cartas da coleção {{ section.name }}">
+      <div class="section-heading"><h2>{{ section.name }}</h2></div>
+      <div class="card-grid">
+        {% for card in section.cards %}
+          <article class="available-card{% if card.rarity == 'S+' %} available-card-rarity-s-plus{% else %} available-card-rarity-{{ card.rarity|lower }}{% endif %}" tabindex="0">
+            {% if card.uploaded_image %}
+              <img
+                class="card-art"
+                src="{{ card.uploaded_image.url }}"
+                alt="{{ card.name }} — raridade {{ card.rarity }}"
+                loading="lazy"
+              >
+            {% elif card.image %}
+              <img
+                class="card-art"
+                src="{% static card.image %}"
+                alt="{{ card.name }} — raridade {{ card.rarity }}"
+                loading="lazy"
+              >
+            {% else %}
+              <div class="available-card-placeholder" role="img" aria-label="Imagem não disponível para {{ card.name }}"></div>
+            {% endif %}
+            <div class="available-card-value">
+              <svg class="coin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="12" r="9"></circle>
+                <path d="M15.5 8.5c-.7-.6-1.6-.9-2.7-.9-1.5 0-2.5.7-2.5 1.8 0 2.8 5.4 1.1 5.4 4 0 1.2-1.1 2-2.8 2-1.1 0-2.2-.4-3-1.1M12 5.7v12.6"></path>
+              </svg>
+              <strong>{{ card.coin_value }}</strong> moedas
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    </section>
+  {% endfor %}
 {% endblock %}

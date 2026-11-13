@@ -99,6 +99,7 @@ urlpatterns = [
     path("colecao/vender/<int:card_id>/", views.sell_card, name="sell_card"),
     path("colecao/vender-tudo/", views.sell_all_cards, name="sell_all_cards"),
     path("cartas/criar/", views.create_card, name="create_card"),
+    path("cartas/pacotes/criar/", views.create_card_pack, name="create_card_pack"),
     path("loja/itens/criar/", views.create_shop_item, name="create_shop_item"),
     path("colecao/", views.collection, name="collection"),
     path("colecao/presentear/", views.send_gift, name="send_gift"),

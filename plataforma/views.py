@@ -9,6 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.db.models import Case, IntegerField, Q, Value, When
+from django.forms import formset_factory
 from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -18,6 +19,7 @@ from django.views.decorators.http import require_GET, require_POST
 from .forms import (
     ActivityForm,
     CardDefinitionForm,
+    CardPackForm,
     CardGiftForm,
     ClassroomForm,
     GradeForm,
@@ -33,6 +35,7 @@ from .models import (
     Activity,
     CardDefinition,
     CardInstance,
+    CardPack,
     Classroom,
     Enrollment,
     Profile,
@@ -155,21 +158,29 @@ def available_cards(request):
         or has_role(request.user, Profile.Role.STUDENT)
     ):
         raise PermissionDenied
+    cards = CardDefinition.objects.annotate(
+        coin_value=Case(
+            *(
+                When(rarity=rarity, then=Value(value))
+                for rarity, value in CARD_COIN_VALUES.items()
+            ),
+            default=Value(0),
+            output_field=IntegerField(),
+        )
+    )
+    default_cards = cards.filter(pack__isnull=True)
+    packs = CardPack.objects.all()
+    sections = [
+        {"name": "iClass", "cards": default_cards}
+    ] if default_cards.exists() or not packs.exists() else []
+    sections.extend(
+        {"name": pack.name, "cards": cards.filter(pack=pack)}
+        for pack in packs
+    )
     return render(
         request,
         "plataforma/available_cards.html",
-        {
-            "cards": CardDefinition.objects.annotate(
-                coin_value=Case(
-                    *(
-                        When(rarity=rarity, then=Value(value))
-                        for rarity, value in CARD_COIN_VALUES.items()
-                    ),
-                    default=Value(0),
-                    output_field=IntegerField(),
-                )
-            )
-        },
+        {"sections": sections, "has_cards": CardDefinition.objects.exists()},
     )
 
 
@@ -760,6 +771,43 @@ def create_card(request):
         "help_text": "Envie uma imagem JPG, PNG ou WEBP de até 8 MB. As cores são definidas automaticamente quando a carta é sorteada.",
         "wide_form": True,
     })
+
+
+@teacher_required
+def create_card_pack(request):
+    CardFormSet = formset_factory(CardDefinitionForm, extra=1, min_num=1, validate_min=True)
+    pack_form = CardPackForm(request.POST or None)
+    card_formset = CardFormSet(
+        request.POST or None,
+        request.FILES or None,
+        prefix="cards",
+    )
+    pack_form_valid = pack_form.is_valid()
+    card_formset_valid = card_formset.is_valid()
+    if request.method == "POST" and pack_form_valid and card_formset_valid:
+        card_count = sum(card_form.has_changed() for card_form in card_formset)
+        with transaction.atomic():
+            pack = pack_form.save(commit=False)
+            pack.created_by = request.user
+            pack.save()
+            for card_form in card_formset:
+                if not card_form.has_changed():
+                    continue
+                card = card_form.save(commit=False)
+                card.created_by = request.user
+                card.pack = pack
+                card.save()
+
+        messages.success(
+            request,
+            f'Coleção "{pack.name}" criada com {card_count} cartas.',
+        )
+        return redirect("available_cards")
+    return render(
+        request,
+        "plataforma/card_pack_form.html",
+        {"pack_form": pack_form, "card_formset": card_formset},
+    )
 
 
 @teacher_required
