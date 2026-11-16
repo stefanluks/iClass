@@ -16,6 +16,7 @@ from .models import (
     Spin,
     StudentSubmission,
     TradingOffer,
+    SpecialEventSubmission
 )
 
 User = get_user_model()
@@ -121,3 +122,10 @@ class TradingOfferAdmin(admin.ModelAdmin):
         "created_at",
         "updated_at",
     )
+
+
+@admin.register(SpecialEventSubmission)
+class SpecialEventSubmissionAdmin(admin.ModelAdmin):
+    list_display = ("event", "submitted_by", "status", "submitted_at")
+    list_filter = ("status",)
+    search_fields = ("event__title", "submitted_by__username")

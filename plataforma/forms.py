@@ -88,7 +88,12 @@ class ProfileEditForm(forms.Form):
         required=False,
         label="Enviar uma imagem",
         help_text="JPG, PNG ou WEBP; até 8 MB.",
-        widget=forms.ClearableFileInput(attrs={"accept": ".jpg,.jpeg,.png,.webp"}),
+        widget=forms.ClearableFileInput(
+            attrs={
+                "accept": ".jpg,.jpeg,.png,.webp",
+                "class": "avatar-upload-input",
+            }
+        ),
     )
 
     def __init__(self, *args, user, **kwargs):

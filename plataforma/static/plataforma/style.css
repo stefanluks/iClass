@@ -280,6 +280,10 @@ input:focus, textarea:focus, select:focus { border-color: #968be8; box-shadow: 0
 .avatar-choice:has(input:checked) { border-color: var(--violet); background: #f5f2ff; box-shadow: 0 0 0 2px rgb(104 88 223 / 10%); }
 .avatar-choice:has(input:focus-visible) { outline: 3px solid var(--violet); outline-offset: 2px; }
 .avatar-choice input[type="radio"] { position: absolute; width: 1px; min-height: 1px; margin: 0; padding: 0; border: 0; opacity: 0; }
+.avatar-custom-radio, .avatar-upload-input { display: none; }
+.avatar-upload-trigger { color: var(--ink); font-family: inherit; }
+.avatar-upload-trigger.avatar-choice-selected { border-color: var(--violet); background: #f5f2ff; box-shadow: 0 0 0 2px rgb(104 88 223 / 10%); }
+.avatar-upload-trigger:focus-visible { outline: 3px solid var(--violet); outline-offset: 2px; }
 .avatar-choice-image { width: 58px; height: 58px; border: 1px solid rgb(104 88 223 / 16%); }
 .avatar-choice-label { min-height: 28px; color: var(--ink); font-size: 10px; line-height: 1.3; }
 .field-error { margin-top: 6px; color: #b23b4c; font-size: 13px; }

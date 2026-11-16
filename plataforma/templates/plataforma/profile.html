@@ -9,37 +9,90 @@
     <form method="post" enctype="multipart/form-data">
       {% csrf_token %}
       {% for field in form %}
-        <div class="field{% if field.name == 'avatar' %} avatar-field{% endif %}">
-          {% if field.name == "avatar" %}
+        {% if field.name == "avatar_image" %}
+          {% for error in field.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+        {% else %}
+          <div class="field{% if field.name == 'avatar' %} avatar-field{% endif %}">
+            {% if field.name == "avatar" %}
             <fieldset>
               <legend>{{ field.label }}</legend>
               <div class="avatar-slider" id="{{ field.id_for_label }}" tabindex="0" aria-label="Ícones de perfil; role horizontalmente para ver mais">
                 {% for choice in field %}
-                  <label class="avatar-choice" for="{{ choice.id_for_label }}">
-                    {{ choice.tag }}
-                    {% if choice.data.value == "custom" %}
+                  {% if choice.data.value == "custom" %}
+                    <span class="avatar-custom-radio">{{ choice.tag }}</span>
+                    <button
+                      class="avatar-choice avatar-upload-trigger{% if choice.data.selected %} avatar-choice-selected{% endif %}"
+                      type="button"
+                      id="avatar-upload-trigger"
+                      aria-label="Adicionar imagem personalizada"
+                      aria-controls="{{ form.avatar_image.id_for_label }}"
+                      aria-pressed="{% if choice.data.selected %}true{% else %}false{% endif %}"
+                    >
                       {% if user.profile.custom_avatar %}
-                        <img class="avatar-choice-image avatar-uploaded" src="{{ user.profile.custom_avatar.url }}" alt="">
+                        <img class="avatar-choice-image avatar-uploaded" id="avatar-upload-preview" src="{{ user.profile.custom_avatar.url }}" alt="">
                       {% else %}
-                        <span class="avatar-choice-image avatar-custom-placeholder" aria-hidden="true">+</span>
+                        <span class="avatar-choice-image avatar-custom-placeholder" id="avatar-upload-placeholder" aria-hidden="true">+</span>
                       {% endif %}
-                    {% else %}
+                      <span class="avatar-choice-label">Adicionar imagem</span>
+                    </button>
+                  {% else %}
+                    <label class="avatar-choice" for="{{ choice.id_for_label }}">
+                      {{ choice.tag }}
                       <span class="avatar-choice-image avatar-sprite avatar-sprite-{{ choice.data.value }}" aria-hidden="true"></span>
-                    {% endif %}
-                    <span class="avatar-choice-label">{{ choice.choice_label }}</span>
-                  </label>
+                      <span class="avatar-choice-label">{{ choice.choice_label }}</span>
+                    </label>
+                  {% endif %}
                 {% endfor %}
               </div>
+              {{ form.avatar_image }}
             </fieldset>
-          {% else %}
-            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
-            {{ field }}
-          {% endif %}
-          {% for error in field.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
-        </div>
+            {% else %}
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+            {% endif %}
+            {% for error in field.errors %}<div class="field-error">{{ error }}</div>{% endfor %}
+          </div>
+        {% endif %}
       {% endfor %}
       {% for error in form.non_field_errors %}<div class="field-error">{{ error }}</div>{% endfor %}
       <button class="button button-wide" type="submit">Salvar alterações</button>
     </form>
   </section>
+  <script>
+    (() => {
+      const uploadTrigger = document.getElementById("avatar-upload-trigger");
+      const uploadInput = document.getElementById("id_avatar_image");
+      const customAvatarRadio = document.querySelector('input[name="avatar"][value="custom"]');
+      const avatarRadios = document.querySelectorAll('input[name="avatar"]');
+      let previewUrl = null;
+
+      const updateUploadTrigger = () => {
+        uploadTrigger.classList.toggle("avatar-choice-selected", customAvatarRadio.checked);
+        uploadTrigger.setAttribute("aria-pressed", customAvatarRadio.checked ? "true" : "false");
+      };
+
+      uploadTrigger.addEventListener("click", () => uploadInput.click());
+      uploadInput.addEventListener("change", () => {
+        const [file] = uploadInput.files;
+        if (!file) return;
+
+        customAvatarRadio.checked = true;
+        updateUploadTrigger();
+        if (previewUrl) URL.revokeObjectURL(previewUrl);
+        previewUrl = URL.createObjectURL(file);
+
+        let preview = document.getElementById("avatar-upload-preview");
+        if (!preview) {
+          preview = document.createElement("img");
+          preview.id = "avatar-upload-preview";
+          preview.className = "avatar-choice-image avatar-uploaded";
+          preview.alt = "";
+          document.getElementById("avatar-upload-placeholder").replaceWith(preview);
+        }
+        preview.src = previewUrl;
+      });
+
+      avatarRadios.forEach((radio) => radio.addEventListener("change", updateUploadTrigger));
+    })();
+  </script>
 {% endblock %}
