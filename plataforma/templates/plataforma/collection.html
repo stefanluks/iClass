@@ -141,9 +141,20 @@
         }
       };
 
-      selectedSaleInputs.forEach((input) =>
-        input.addEventListener("change", updateSelectedSaleButton),
-      );
+      selectedSaleInputs.forEach((input) => {
+        input.addEventListener("change", () => {
+          input.closest(".collection-item").classList.toggle("is-selected", input.checked);
+          updateSelectedSaleButton();
+        });
+      });
+
+      document.querySelectorAll(".collection-item-selectable").forEach((card) => {
+        const input = card.querySelector(".collection-card-select-input");
+        card.addEventListener("click", (event) => {
+          if (event.target.closest("button, a, input")) return;
+          input.click();
+        });
+      });
 
       if (sellAllModal && sellAllButton) {
         sellAllButton.addEventListener("click", () => sellAllModal.showModal());

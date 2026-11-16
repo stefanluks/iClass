@@ -5,20 +5,17 @@
 {% endif %}
 <div class="card-grid collection-grid">
   {% for card in inventory %}
-    <article class="collection-item">
+    <article class="collection-item{% if show_coin_value and not card.has_pending_trade %} collection-item-selectable{% endif %}">
       {% if show_coin_value %}
-        <label class="collection-card-select">
-          <input
-            class="collection-card-select-input"
-            type="checkbox"
-            name="card_ids"
-            value="{{ card.pk }}"
-            data-coin-value="{{ card.coin_value }}"
-            aria-label="Selecionar {{ card.definition.name }} para venda"
-            {% if card.has_pending_trade %}disabled title="Carta reservada em uma troca"{% endif %}
-          >
-          <span class="visually-hidden">Selecionar {{ card.definition.name }} para venda</span>
-        </label>
+        <input
+          class="visually-hidden collection-card-select-input"
+          type="checkbox"
+          name="card_ids"
+          value="{{ card.pk }}"
+          data-coin-value="{{ card.coin_value }}"
+          aria-label="Selecionar {{ card.definition.name }} para venda"
+          {% if card.has_pending_trade %}disabled title="Carta reservada em uma troca"{% endif %}
+        >
       {% endif %}
       {% if card.definition.uploaded_image %}
         <img

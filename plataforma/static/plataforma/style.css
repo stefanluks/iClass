@@ -360,9 +360,9 @@ input:focus, textarea:focus, select:focus { border-color: #968be8; box-shadow: 0
 .collection-select-form { margin: 0; }
 .card-art { display: block; width: 100%; aspect-ratio: 1064 / 1478; object-fit: fill; }
 .collection-item { position: relative; width: 100%; max-width: 200px; min-width: 0; }
-.collection-card-select { position: absolute; top: 8px; left: 8px; z-index: 1; display: grid; width: 34px; height: 34px; place-items: center; border-radius: 8px; background: rgb(255 255 255 / 92%); box-shadow: 0 2px 8px rgb(18 24 42 / 20%); }
-.collection-card-select input { width: 20px; min-height: 20px; margin: 0; padding: 0; accent-color: var(--violet); cursor: pointer; }
-.collection-card-select input:disabled { cursor: not-allowed; }
+.collection-item-selectable { cursor: pointer; }
+.collection-item.is-selected { border-radius: 12px; box-shadow: 0 0 0 4px #d4af37, 0 12px 28px rgb(18 24 42 / 22%); }
+.collection-item-selectable:focus-within { border-radius: 12px; outline: 3px solid var(--violet); outline-offset: 3px; }
 .collection-card-image, .collection-card-placeholder { display: block; width: 100%; aspect-ratio: 1064 / 1478; object-fit: fill; }
 .collection-card-placeholder { background: #f0effb; }
 .collection-card-actions { position: absolute; right: 0; bottom: 0; left: 0; display: flex; min-height: 54px; align-items: center; gap: 8px; padding: 8px; background: rgb(18 24 42 / 78%); color: #fff; font-size: 13px; opacity: 0; visibility: hidden; transition: opacity .2s ease, visibility .2s ease; }
