@@ -31,6 +31,7 @@
         {% else %}
           <a href="{% url 'available_cards' %}">Cartas disponíveis</a>
           {% if user.profile.role == "student" %}
+            <a href="{% url 'collection' %}">Coleção</a>
             <a href="{% url 'shop' %}">Loja</a>
           {% endif %}
         {% endif %}
