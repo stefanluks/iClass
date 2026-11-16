@@ -15,7 +15,7 @@
         Pendentes <span>{{ pending_submissions|length }}</span>
       </button>
       <button class="submission-tab" id="reviewed-tab" type="button" role="tab" aria-selected="false" aria-controls="reviewed-panel" data-submissions-tab="reviewed" tabindex="-1">
-        Aprovados <span>{{ reviewed_submissions|length }}</span>
+        Corrigidos <span>{{ reviewed_submissions|length }}</span>
       </button>
     </div>
     <section class="submission-tab-panel" id="pending-panel" role="tabpanel" aria-labelledby="pending-tab">
@@ -115,6 +115,17 @@
       {% endif %}
       {% if submission.status == "pending" %}
         <p>Seu professor ainda vai corrigir esta atividade.</p>
+        {% if activity.is_open %}
+          <form
+            action="{% url 'cancel_submission' submission.pk %}"
+            method="post"
+            class="submission-cancel-form"
+            onsubmit="return confirm('Cancelar e excluir sua resposta? Você poderá enviá-la novamente enquanto a atividade estiver aberta.')"
+          >
+            {% csrf_token %}
+            <button class="button button-small button-quiet" type="submit">Cancelar resposta</button>
+          </form>
+        {% endif %}
       {% else %}
         <p>{{ submission.points_awarded }} de {{ activity.max_points }} pontos</p>
         {% if submission.feedback %}<p class="help-text">{{ submission.feedback }}</p>{% endif %}

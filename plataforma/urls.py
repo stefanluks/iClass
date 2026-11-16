@@ -85,6 +85,11 @@ urlpatterns = [
         views.grade_submission,
         name="grade_submission",
     ),
+    path(
+        "respostas/<int:submission_id>/cancelar/",
+        views.cancel_submission,
+        name="cancel_submission",
+    ),
     path("colecao/comprar-pacote/", views.purchase_pack, name="purchase_pack"),
     path(
         "colecao/abertura/<int:pack_id>/finalizar/",

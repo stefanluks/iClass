@@ -344,6 +344,7 @@ input:focus, textarea:focus, select:focus { border-color: #968be8; box-shadow: 0
 .status-rejected { background: #fff0ef; color: #b64b4b; }
 .grade-form { max-width: 560px; }
 .grade-form .field { margin: 11px 0; }
+.submission-cancel-form { margin-top: 12px; }
 .grade-action { min-width: 112px; }
 .grade-action-approve { background: #23804a; }
 .grade-action-approve:hover { background: #17653a; }

@@ -658,6 +658,97 @@ class PlatformSecurityTests(TestCase):
         self.assertEqual(submission.points_awarded, 0)
         self.assertEqual(self.student.profile.coins, 0)
 
+    def test_student_can_cancel_pending_response_and_submit_again(self):
+        submission = StudentSubmission.objects.create(
+            activity=self.activity,
+            student=self.student,
+            answer="Resposta inicial",
+        )
+        self.client.force_login(self.student)
+
+        cancel_response = self.client.post(
+            reverse("cancel_submission", args=(submission.pk,))
+        )
+
+        self.assertRedirects(
+            cancel_response,
+            reverse("activity_detail", args=(self.activity.pk,)),
+        )
+        self.assertFalse(StudentSubmission.objects.filter(pk=submission.pk).exists())
+        self.client.post(
+            reverse("submit_activity", args=(self.activity.pk,)),
+            {"answer": "Nova resposta"},
+        )
+        self.assertEqual(
+            StudentSubmission.objects.get(
+                activity=self.activity,
+                student=self.student,
+            ).answer,
+            "Nova resposta",
+        )
+
+    def test_teacher_can_delete_rejected_response_and_allow_resubmission(self):
+        submission = StudentSubmission.objects.create(
+            activity=self.activity,
+            student=self.student,
+            answer="Resposta reprovada",
+            status=StudentSubmission.Status.REJECTED,
+        )
+        self.client.force_login(self.teacher)
+
+        response = self.client.post(
+            reverse("cancel_submission", args=(submission.pk,))
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("activity_detail", args=(self.activity.pk,)),
+        )
+        self.assertFalse(StudentSubmission.objects.filter(pk=submission.pk).exists())
+        self.client.force_login(self.student)
+        self.client.post(
+            reverse("submit_activity", args=(self.activity.pk,)),
+            {"answer": "Resposta refeita"},
+        )
+        self.assertEqual(
+            StudentSubmission.objects.get(
+                activity=self.activity,
+                student=self.student,
+            ).answer,
+            "Resposta refeita",
+        )
+
+    def test_approved_response_cannot_be_cancelled(self):
+        submission = StudentSubmission.objects.create(
+            activity=self.activity,
+            student=self.student,
+            answer="Resposta aprovada",
+            status=StudentSubmission.Status.APPROVED,
+            points_awarded=5,
+        )
+        self.student.profile.points = 5
+        self.student.profile.coins = 5
+        self.student.profile.total_points = 5
+        self.student.profile.save(
+            update_fields=("points", "coins", "total_points")
+        )
+        self.client.force_login(self.teacher)
+
+        response = self.client.post(
+            reverse("cancel_submission", args=(submission.pk,)),
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "Respostas aprovadas não podem ser canceladas porque os pontos já foram concedidos.",
+        )
+        self.assertTrue(StudentSubmission.objects.filter(pk=submission.pk).exists())
+        self.student.profile.refresh_from_db()
+        self.assertEqual(self.student.profile.points, 5)
+        self.assertEqual(self.student.profile.coins, 5)
+        self.assertEqual(self.student.profile.total_points, 5)
+
     def test_opening_packages_ignores_client_card_and_color_and_spends_points(self):
         definition = CardDefinition.objects.create(
             created_by=self.teacher,

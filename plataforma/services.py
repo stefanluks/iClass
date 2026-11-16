@@ -70,6 +70,44 @@ def approve_submission(*, submission_id, teacher, action, points_awarded, feedba
         return submission
 
 
+@transaction.atomic
+def cancel_submission(*, submission_id, user):
+    submission = (
+        StudentSubmission.objects.select_for_update()
+        .select_related("activity__classroom")
+        .get(pk=submission_id)
+    )
+    activity = submission.activity
+    classroom = activity.classroom
+    teacher_can_manage = (
+        (
+            user.is_staff
+            or Profile.objects.filter(user=user, role=Profile.Role.TEACHER).exists()
+        )
+        and classroom.teacher_id == user.pk
+    )
+    student_can_cancel = (
+        Profile.objects.filter(user=user, role=Profile.Role.STUDENT).exists()
+        and submission.student_id == user.pk
+        and classroom.is_active
+        and Enrollment.objects.filter(classroom=classroom, student=user).exists()
+    )
+    if not teacher_can_manage and not student_can_cancel:
+        raise PermissionDenied
+    if not activity.is_open:
+        raise WorkflowError("Não é possível cancelar uma resposta de atividade encerrada.")
+    if submission.status == StudentSubmission.Status.APPROVED:
+        raise WorkflowError(
+            "Respostas aprovadas não podem ser canceladas porque os pontos já foram concedidos."
+        )
+    if not teacher_can_manage and submission.status != StudentSubmission.Status.PENDING:
+        raise WorkflowError("Alunos só podem cancelar respostas pendentes.")
+
+    activity_id = activity.pk
+    submission.delete()
+    return activity_id, teacher_can_manage
+
+
 def grade_special_event_submission(
     *, submission_id, teacher, action, points_awarded, feedback
 ):

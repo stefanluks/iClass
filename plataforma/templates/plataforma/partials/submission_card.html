@@ -42,6 +42,17 @@
       Pontuação concedida: {{ submission.points_awarded }}{% if submission.feedback %} · {{ submission.feedback }}{% endif %}
     </p>
   {% endif %}
+  {% if activity.is_open and submission.status != "approved" %}
+    <form
+      action="{% url 'cancel_submission' submission.pk %}"
+      method="post"
+      class="submission-cancel-form"
+      onsubmit="return confirm('Cancelar a resposta e permitir que o aluno envie novamente?')"
+    >
+      {% csrf_token %}
+      <button class="button button-small button-quiet" type="submit">Cancelar resposta</button>
+    </form>
+  {% endif %}
 </article>
 
 <template id="submission-preview-{{ submission.pk }}">

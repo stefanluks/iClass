@@ -53,6 +53,7 @@ from .services import (
     WorkflowError,
     abandon_pack as abandon_pack_service,
     approve_submission,
+    cancel_submission as cancel_submission_service,
     claim_pack,
     forfeit_unresolved_spins,
     purchase_pack as purchase_pack_service,
@@ -719,6 +720,34 @@ def grade_submission(request, submission_id):
     else:
         messages.error(request, "Dados de correção inválidos.")
     return redirect("activity_detail", activity_id=submission.activity_id)
+
+
+@login_required
+@require_POST
+def cancel_submission(request, submission_id):
+    submission = get_object_or_404(
+        StudentSubmission.objects.select_related("activity__classroom"),
+        pk=submission_id,
+    )
+    try:
+        activity_id, cancelled_by_teacher = cancel_submission_service(
+            submission_id=submission.pk,
+            user=request.user,
+        )
+        if cancelled_by_teacher:
+            messages.success(
+                request,
+                "Resposta removida. O aluno poderá enviá-la novamente.",
+            )
+        else:
+            messages.success(
+                request,
+                "Sua resposta foi cancelada. Você poderá enviá-la novamente.",
+            )
+    except WorkflowError as error:
+        activity_id = submission.activity_id
+        messages.error(request, str(error))
+    return redirect("activity_detail", activity_id=activity_id)
 
 
 @student_required
