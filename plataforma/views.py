@@ -8,7 +8,7 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Case, IntegerField, Q, Value, When
+from django.db.models import Case, IntegerField, Q, Sum, Value, When
 from django.forms import formset_factory
 from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -121,8 +121,44 @@ def ranking(request):
     return render(request, "plataforma/ranking.html", {"students": students})
 
 
+CARD_RARITY_ORDER = (
+    CardDefinition.Rarity.S_PLUS,
+    CardDefinition.Rarity.S,
+    CardDefinition.Rarity.A,
+    CardDefinition.Rarity.B,
+    CardDefinition.Rarity.C,
+)
+
+
+def order_card_inventory(inventory):
+    return inventory.order_by(
+        Case(
+            *(
+                When(definition__rarity=rarity, then=Value(order))
+                for order, rarity in enumerate(CARD_RARITY_ORDER)
+            ),
+            default=Value(len(CARD_RARITY_ORDER)),
+            output_field=IntegerField(),
+        ),
+        "definition__name",
+        "definition_id",
+        "pk",
+    )
+
+
+def card_coin_value_expression(rarity_field):
+    return Case(
+        *(
+            When(**{rarity_field: rarity}, then=Value(value))
+            for rarity, value in CARD_COIN_VALUES.items()
+        ),
+        default=Value(0),
+        output_field=IntegerField(),
+    )
+
+
 def student_collection_inventory(student):
-    return (
+    return order_card_inventory(
         CardInstance.objects.filter(owner=student, is_sold=False)
         .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
         .select_related("definition")
@@ -159,14 +195,7 @@ def available_cards(request):
     ):
         raise PermissionDenied
     cards = CardDefinition.objects.annotate(
-        coin_value=Case(
-            *(
-                When(rarity=rarity, then=Value(value))
-                for rarity, value in CARD_COIN_VALUES.items()
-            ),
-            default=Value(0),
-            output_field=IntegerField(),
-        )
+        coin_value=card_coin_value_expression("rarity")
     )
     default_cards = cards.filter(pack__isnull=True)
     packs = CardPack.objects.all()
@@ -916,6 +945,10 @@ def collection(request, gift_form=None, gift_modal_open=False):
         .exclude(offers_made__status=TradingOffer.Status.PENDING)
         .exclude(offers_requested__status=TradingOffer.Status.PENDING)
         .distinct()
+        .annotate(coin_value=card_coin_value_expression("definition__rarity"))
+    )
+    inventory = student_collection_inventory(request.user).annotate(
+        coin_value=card_coin_value_expression("definition__rarity")
     )
     return render(
         request,
@@ -935,19 +968,11 @@ def collection(request, gift_form=None, gift_modal_open=False):
             "gift_form": gift_form or CardGiftForm(user=request.user),
             "gift_modal_open": gift_modal_open,
             "sellable_card_count": sellable_cards.count(),
-            "inventory": CardInstance.objects.filter(owner=request.user, is_sold=False)
-            .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
-            .select_related("definition")
-            .annotate(
-                coin_value=Case(
-                    *(
-                        When(definition__rarity=rarity, then=Value(value))
-                        for rarity, value in CARD_COIN_VALUES.items()
-                    ),
-                    default=Value(0),
-                    output_field=IntegerField(),
-                )
-            ),
+            "sellable_card_value": sellable_cards.aggregate(
+                total=Sum("coin_value")
+            )["total"]
+            or 0,
+            "inventory": inventory,
         },
     )
 

@@ -16,7 +16,9 @@
       <button class="button" type="button" id="open-gift-modal">Dar carta de presente</button>
     {% endif %}
     {% if sellable_card_count %}
-      <button class="button button-gold" type="button" id="open-sell-all-modal">Vender tudo</button>
+      <button class="button button-gold" type="button" id="open-sell-all-modal">
+        Vender tudo · {{ sellable_card_value }} moedas
+      </button>
     {% endif %}
   </section>
 
@@ -72,7 +74,7 @@
         </div>
         <button class="gift-modal-close" type="button" id="close-sell-all-modal" aria-label="Fechar">×</button>
       </div>
-      <p>Esta ação venderá {{ sellable_card_count }} cartas disponíveis. Não será possível recuperá-las. Deseja continuar?</p>
+      <p>Esta ação venderá {{ sellable_card_count }} cartas disponíveis por {{ sellable_card_value }} moedas no total. Não será possível recuperá-las. Deseja continuar?</p>
       <form action="{% url 'sell_all_cards' %}" method="post">
         {% csrf_token %}
         <div class="gift-modal-actions">

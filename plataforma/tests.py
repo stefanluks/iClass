@@ -836,6 +836,45 @@ class PlatformSecurityTests(TestCase):
         self.assertNotContains(shop_response, "1 carta")
         self.assertContains(shop_response, "Itens disponíveis")
 
+    def test_collection_sorts_by_rarity_and_keeps_duplicate_cards_together(self):
+        definitions = [
+            CardDefinition.objects.create(
+                created_by=self.teacher,
+                name=name,
+                description="Ordenação da coleção.",
+                rarity=rarity,
+            )
+            for name, rarity in (
+                ("Carta comum", CardDefinition.Rarity.C),
+                ("Carta rara", CardDefinition.S_PLUS),
+                ("Carta incomum", CardDefinition.A),
+            )
+        ]
+        CardInstance.objects.create(
+            definition=definitions[0], owner=self.student, color="#4f9d69"
+        )
+        CardInstance.objects.create(
+            definition=definitions[2], owner=self.student, color="#9b59b6"
+        )
+        CardInstance.objects.create(
+            definition=definitions[0], owner=self.student, color="#4f9d69"
+        )
+        CardInstance.objects.create(
+            definition=definitions[1], owner=self.student, color="#d34b9b"
+        )
+        self.client.force_login(self.student)
+
+        response = self.client.get(reverse("collection"))
+
+        self.assertEqual(
+            list(
+                response.context["inventory"].values_list(
+                    "definition__name", flat=True
+                )
+            ),
+            ["Carta rara", "Carta incomum", "Carta comum", "Carta comum"],
+        )
+
     def test_student_can_sell_a_card_once_for_its_rarity_value(self):
         definition = CardDefinition.objects.create(
             created_by=self.teacher,
@@ -908,7 +947,9 @@ class PlatformSecurityTests(TestCase):
         response = self.client.post(reverse("sell_all_cards"))
 
         self.assertContains(collection_response, "Vender tudo")
+        self.assertContains(collection_response, "Vender tudo · 60 moedas")
         self.assertContains(collection_response, "2 cartas disponíveis")
+        self.assertContains(collection_response, "por 60 moedas no total")
         self.assertRedirects(response, reverse("collection"))
         self.student.profile.refresh_from_db()
         self.assertEqual(self.student.profile.coins, 60)
