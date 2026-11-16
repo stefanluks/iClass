@@ -354,16 +354,28 @@ def sell_card(*, student, card_id):
 
 
 @transaction.atomic
-def sell_all_cards(*, student):
+def sell_selected_cards(*, student, card_ids):
+    card_ids = set(card_ids)
+    if not card_ids:
+        raise WorkflowError("Selecione ao menos uma carta para vender.")
+
     cards = list(
         CardInstance.objects.select_for_update()
         .select_related("definition")
-        .filter(owner=student, is_sold=False)
+        .filter(pk__in=card_ids, owner=student, is_sold=False)
         .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
         .exclude(offers_made__status=TradingOffer.Status.PENDING)
         .exclude(offers_requested__status=TradingOffer.Status.PENDING)
         .distinct()
     )
+    if len(cards) != len(card_ids):
+        raise WorkflowError(
+            "Uma ou mais cartas selecionadas não estão disponíveis para venda."
+        )
+    return _sell_cards(student=student, cards=cards)
+
+
+def _sell_cards(*, student, cards):
     if not cards:
         raise WorkflowError("Você não tem cartas disponíveis para vender.")
     if not Profile.objects.filter(user=student, role=Profile.Role.STUDENT).exists():
@@ -381,6 +393,20 @@ def sell_all_cards(*, student):
     profile.save(update_fields=("coins",))
     CardInstance.objects.filter(pk__in=[card.pk for card in cards]).update(is_sold=True)
     return len(cards), coin_value
+
+
+@transaction.atomic
+def sell_all_cards(*, student):
+    cards = list(
+        CardInstance.objects.select_for_update()
+        .select_related("definition")
+        .filter(owner=student, is_sold=False)
+        .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
+        .exclude(offers_made__status=TradingOffer.Status.PENDING)
+        .exclude(offers_requested__status=TradingOffer.Status.PENDING)
+        .distinct()
+    )
+    return _sell_cards(student=student, cards=cards)
 
 
 @transaction.atomic

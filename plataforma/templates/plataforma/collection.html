@@ -13,7 +13,15 @@
       <div class="stat"><strong>{{ user.profile.coins }}</strong><span>moedas</span></div>
     </div>
     {% if inventory %}
-      <button class="button" type="button" id="open-gift-modal">Dar carta de presente</button>
+      <button class="button" type="button" id="open-gift-modal">Dar carta</button>
+    {% endif %}
+    {% if sellable_card_count %}
+      <button
+        class="button"
+        id="sell-selected-button"
+        type="submit"
+        form="sell-selected-form"
+      >Vender selecionadas</button>
     {% endif %}
     {% if sellable_card_count %}
       <button class="button button-gold" type="button" id="open-sell-all-modal">
@@ -66,6 +74,20 @@
     </form>
   </dialog>
   {% if sellable_card_count %}
+    <dialog class="gift-modal sell-card-modal" id="sell-selected-modal" aria-labelledby="sell-selected-modal-title">
+      <div class="gift-modal-header">
+        <div>
+          <div class="eyebrow">CONFIRMAÇÃO DE VENDA</div>
+          <h2 id="sell-selected-modal-title">Vender cartas selecionadas?</h2>
+        </div>
+        <button class="gift-modal-close" type="button" id="close-sell-selected-modal" aria-label="Fechar">×</button>
+      </div>
+      <p id="sell-selected-confirmation"></p>
+      <div class="gift-modal-actions">
+        <button class="button button-quiet" type="button" id="cancel-sell-selected">Cancelar</button>
+        <button class="button button-gold" type="button" id="confirm-sell-selected">Confirmar venda</button>
+      </div>
+    </dialog>
     <dialog class="gift-modal sell-card-modal" id="sell-all-modal" aria-labelledby="sell-all-modal-title">
       <div class="gift-modal-header">
         <div>
@@ -95,6 +117,33 @@
       ];
       const sellAllModal = document.getElementById("sell-all-modal");
       const sellAllButton = document.getElementById("open-sell-all-modal");
+      const selectedSaleForm = document.getElementById("sell-selected-form");
+      const selectedSaleModal = document.getElementById("sell-selected-modal");
+      const selectedSaleButton = document.getElementById("sell-selected-button");
+      const selectedSaleConfirmation = document.getElementById("sell-selected-confirmation");
+      const selectedSaleInputs = document.querySelectorAll(".collection-card-select-input");
+      let confirmingSelectedSale = false;
+
+      const getSelectedCards = () =>
+        [...document.querySelectorAll(".collection-card-select-input:checked")];
+
+      const updateSelectedSaleButton = () => {
+        const selectedCards = getSelectedCards();
+        const total = selectedCards.reduce(
+          (sum, card) => sum + Number(card.dataset.coinValue),
+          0,
+        );
+        if (selectedSaleButton) {
+          const cardLabel = selectedCards.length === 1 ? "carta" : "cartas";
+          selectedSaleButton.textContent = selectedCards.length
+            ? `Vender ${selectedCards.length} ${cardLabel} · ${total} moedas`
+            : "Vender selecionadas";
+        }
+      };
+
+      selectedSaleInputs.forEach((input) =>
+        input.addEventListener("change", updateSelectedSaleButton),
+      );
 
       if (sellAllModal && sellAllButton) {
         sellAllButton.addEventListener("click", () => sellAllModal.showModal());
@@ -104,6 +153,37 @@
         ].forEach((button) => button.addEventListener("click", () => sellAllModal.close()));
         sellAllModal.addEventListener("click", (event) => {
           if (event.target === sellAllModal) sellAllModal.close();
+        });
+      }
+
+      if (selectedSaleForm && selectedSaleModal && selectedSaleButton) {
+        selectedSaleForm.addEventListener("submit", (event) => {
+          if (confirmingSelectedSale) return;
+          const selectedCards = getSelectedCards();
+          if (!selectedCards.length) return;
+
+          event.preventDefault();
+          const total = selectedCards.reduce(
+            (sum, card) => sum + Number(card.dataset.coinValue),
+            0,
+          );
+          const cardLabel = selectedCards.length === 1 ? "carta" : "cartas";
+          selectedSaleConfirmation.textContent =
+            `Você vai vender ${selectedCards.length} ${cardLabel} por ${total} moedas. ` +
+            "Esta ação não pode ser desfeita. Deseja continuar?";
+          selectedSaleModal.showModal();
+        });
+
+        [
+          document.getElementById("close-sell-selected-modal"),
+          document.getElementById("cancel-sell-selected"),
+        ].forEach((button) => button.addEventListener("click", () => selectedSaleModal.close()));
+        selectedSaleModal.addEventListener("click", (event) => {
+          if (event.target === selectedSaleModal) selectedSaleModal.close();
+        });
+        document.getElementById("confirm-sell-selected").addEventListener("click", () => {
+          confirmingSelectedSale = true;
+          selectedSaleForm.requestSubmit();
         });
       }
 

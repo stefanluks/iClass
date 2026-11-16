@@ -1,7 +1,25 @@
 {% load static %}
+{% if show_coin_value %}
+  <form class="collection-select-form" id="sell-selected-form" action="{% url 'sell_selected_cards' %}" method="post">
+    {% csrf_token %}
+{% endif %}
 <div class="card-grid collection-grid">
   {% for card in inventory %}
     <article class="collection-item">
+      {% if show_coin_value %}
+        <label class="collection-card-select">
+          <input
+            class="collection-card-select-input"
+            type="checkbox"
+            name="card_ids"
+            value="{{ card.pk }}"
+            data-coin-value="{{ card.coin_value }}"
+            aria-label="Selecionar {{ card.definition.name }} para venda"
+            {% if card.has_pending_trade %}disabled title="Carta reservada em uma troca"{% endif %}
+          >
+          <span class="visually-hidden">Selecionar {{ card.definition.name }} para venda</span>
+        </label>
+      {% endif %}
       {% if card.definition.uploaded_image %}
         <img
           class="card-art collection-card-image"
@@ -41,3 +59,6 @@
     <div class="panel empty-state"><p>{{ empty_message }}</p></div>
   {% endfor %}
 </div>
+{% if show_coin_value %}
+  </form>
+{% endif %}

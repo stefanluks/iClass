@@ -97,6 +97,11 @@ urlpatterns = [
         name="abandon_pack",
     ),
     path("colecao/vender/<int:card_id>/", views.sell_card, name="sell_card"),
+    path(
+        "colecao/vender-selecionadas/",
+        views.sell_selected_cards,
+        name="sell_selected_cards",
+    ),
     path("colecao/vender-tudo/", views.sell_all_cards, name="sell_all_cards"),
     path("cartas/criar/", views.create_card, name="create_card"),
     path("cartas/pacotes/criar/", views.create_card_pack, name="create_card_pack"),

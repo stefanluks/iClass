@@ -829,6 +829,7 @@ class PlatformSecurityTests(TestCase):
         self.assertContains(collection_response, "Carta do aluno")
         self.assertContains(collection_response, ">10</strong> moedas")
         self.assertContains(collection_response, ">Vender</button>")
+        self.assertContains(collection_response, ">Dar carta</button>")
         self.assertContains(collection_response, "sell-card-modal")
         self.assertContains(collection_response, "1 carta")
         self.assertNotContains(collection_response, "Vender cartas")
@@ -958,6 +959,92 @@ class PlatformSecurityTests(TestCase):
             self.assertTrue(card.is_sold)
         reserved_card.refresh_from_db()
         self.assertFalse(reserved_card.is_sold)
+
+    def test_student_can_sell_multiple_selected_cards_for_their_total_value(self):
+        definitions = [
+            CardDefinition.objects.create(
+                created_by=self.teacher,
+                name=f"Carta {rarity}",
+                description="Venda selecionada.",
+                rarity=rarity,
+            )
+            for rarity in (CardDefinition.Rarity.C, CardDefinition.Rarity.A)
+        ]
+        selected_cards = [
+            CardInstance.objects.create(
+                definition=definition,
+                owner=self.student,
+                color="#4f9d69",
+            )
+            for definition in definitions
+        ]
+        unselected_card = CardInstance.objects.create(
+            definition=definitions[0],
+            owner=self.student,
+            color="#4f9d69",
+        )
+        self.client.force_login(self.student)
+
+        response = self.client.post(
+            reverse("sell_selected_cards"),
+            {"card_ids": [str(card.pk) for card in selected_cards]},
+        )
+
+        self.assertRedirects(response, reverse("collection"))
+        self.student.profile.refresh_from_db()
+        self.assertEqual(self.student.profile.coins, 60)
+        for card in selected_cards:
+            card.refresh_from_db()
+            self.assertTrue(card.is_sold)
+        unselected_card.refresh_from_db()
+        self.assertFalse(unselected_card.is_sold)
+
+    def test_selected_sale_rejects_reserved_card_without_selling_any_selection(self):
+        definition = CardDefinition.objects.create(
+            created_by=self.teacher,
+            name="Carta reservada",
+            description="Não pode ser vendida em uma troca pendente.",
+            rarity=CardDefinition.Rarity.C,
+        )
+        available_card = CardInstance.objects.create(
+            definition=definition,
+            owner=self.student,
+            color="#4f9d69",
+        )
+        reserved_card = CardInstance.objects.create(
+            definition=definition,
+            owner=self.student,
+            color="#4f9d69",
+        )
+        classmate = self.make_user("reserved_sale_classmate")
+        requested_card = CardInstance.objects.create(
+            definition=definition,
+            owner=classmate,
+            color="#4f9d69",
+        )
+        TradingOffer.objects.create(
+            sender=self.student,
+            recipient=classmate,
+            offered_card=reserved_card,
+            requested_card=requested_card,
+        )
+        self.client.force_login(self.student)
+
+        response = self.client.post(
+            reverse("sell_selected_cards"),
+            {"card_ids": [str(available_card.pk), str(reserved_card.pk)]},
+            follow=True,
+        )
+
+        self.assertContains(
+            response,
+            "Uma ou mais cartas selecionadas não estão disponíveis para venda.",
+        )
+        for card in (available_card, reserved_card):
+            card.refresh_from_db()
+            self.assertFalse(card.is_sold)
+        self.student.profile.refresh_from_db()
+        self.assertEqual(self.student.profile.coins, 0)
 
     def test_shop_item_purchase_is_disabled_until_end_of_semester(self):
         item = ShopItem.objects.create(

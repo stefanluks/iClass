@@ -8,7 +8,7 @@ from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.db.models import Case, IntegerField, Q, Sum, Value, When
+from django.db.models import Case, Exists, IntegerField, OuterRef, Q, Sum, Value, When
 from django.forms import formset_factory
 from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -60,6 +60,7 @@ from .services import (
     send_card_gift,
     sell_all_cards as sell_all_cards_service,
     sell_card as sell_card_service,
+    sell_selected_cards as sell_selected_cards_service,
     start_pack_reveal,
     grade_special_event_submission as grade_special_event_submission_service,
 )
@@ -772,6 +773,26 @@ def sell_card(request, card_id):
 
 @student_required
 @require_POST
+def sell_selected_cards(request):
+    try:
+        card_ids = [int(card_id) for card_id in request.POST.getlist("card_ids")]
+        count, coin_value = sell_selected_cards_service(
+            student=request.user,
+            card_ids=card_ids,
+        )
+        messages.success(
+            request,
+            f"{count} cartas vendidas por {coin_value} moedas.",
+        )
+    except ValueError:
+        messages.error(request, "A seleção de cartas é inválida.")
+    except WorkflowError as error:
+        messages.error(request, str(error))
+    return redirect("collection")
+
+
+@student_required
+@require_POST
 def sell_all_cards(request):
     try:
         count, coin_value = sell_all_cards_service(student=request.user)
@@ -947,8 +968,14 @@ def collection(request, gift_form=None, gift_modal_open=False):
         .distinct()
         .annotate(coin_value=card_coin_value_expression("definition__rarity"))
     )
+    pending_card_trades = TradingOffer.objects.filter(
+        status=TradingOffer.Status.PENDING
+    ).filter(
+        Q(offered_card_id=OuterRef("pk")) | Q(requested_card_id=OuterRef("pk"))
+    )
     inventory = student_collection_inventory(request.user).annotate(
-        coin_value=card_coin_value_expression("definition__rarity")
+        coin_value=card_coin_value_expression("definition__rarity"),
+        has_pending_trade=Exists(pending_card_trades),
     )
     return render(
         request,
