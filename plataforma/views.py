@@ -167,6 +167,18 @@ def student_collection_inventory(student):
     )
 
 
+def group_inventory_by_pack(inventory):
+    sections_by_name = {}
+    for card in inventory:
+        pack = card.definition.pack
+        name = pack.name if pack else "iClass"
+        sections_by_name.setdefault(name, []).append(card)
+    return [
+        {"name": name, "cards": sections_by_name[name]}
+        for name in sorted(sections_by_name, key=lambda value: (value != "iClass", value.casefold()))
+    ]
+
+
 @login_required
 @never_cache
 def ranking_student_collection(request, student_id):
@@ -183,7 +195,7 @@ def ranking_student_collection(request, student_id):
         {
             "classroom": None,
             "student": profile.user,
-            "inventory": student_collection_inventory(profile.user),
+            "sections": group_inventory_by_pack(student_collection_inventory(profile.user)),
         },
     )
 
@@ -341,7 +353,7 @@ def student_classroom_collection(request, classroom_id, student_id):
         {
             "classroom": classroom,
             "student": enrollment.student,
-            "inventory": student_collection_inventory(enrollment.student),
+            "sections": group_inventory_by_pack(student_collection_inventory(enrollment.student)),
         },
     )
 
@@ -1006,6 +1018,7 @@ def collection(request, gift_form=None, gift_modal_open=False):
         coin_value=card_coin_value_expression("definition__rarity"),
         has_pending_trade=Exists(pending_card_trades),
     )
+    collection_sections = group_inventory_by_pack(inventory)
     return render(
         request,
         "plataforma/collection.html",
@@ -1023,6 +1036,7 @@ def collection(request, gift_form=None, gift_modal_open=False):
             ],
             "gift_form": gift_form or CardGiftForm(user=request.user),
             "gift_modal_open": gift_modal_open,
+            "collection_sections": collection_sections,
             "sellable_card_count": sellable_cards.count(),
             "sellable_card_value": sellable_cards.aggregate(
                 total=Sum("coin_value")

@@ -53,7 +53,7 @@
   {% include "plataforma/partials/pack_reveal.html" %}
 
   <section id="colecao">
-    {% include "plataforma/partials/collection_cards.html" with empty_message="Suas cartas aparecerão aqui depois que você abrir um pacote." show_coin_value=True %}
+    {% include "plataforma/partials/collection_cards.html" with sections=collection_sections empty_message="Suas cartas aparecerão aqui depois que você abrir um pacote." show_coin_value=True %}
   </section>
 
   <dialog class="gift-modal sell-card-modal" id="sell-card-modal" aria-labelledby="sell-card-modal-title">

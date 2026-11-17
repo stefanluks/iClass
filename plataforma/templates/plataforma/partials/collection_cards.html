@@ -3,9 +3,12 @@
   <form class="collection-select-form" id="sell-selected-form" action="{% url 'sell_selected_cards' %}" method="post">
     {% csrf_token %}
 {% endif %}
-<div class="card-grid collection-grid">
-  {% for card in inventory %}
-    <article class="collection-item{% if show_coin_value and not card.has_pending_trade %} collection-item-selectable{% endif %}">
+{% for section in sections %}
+  <section aria-label="Cartas da coleção {{ section.name }}">
+    <div class="section-heading"><h2>{{ section.name }}</h2></div>
+    <div class="card-grid collection-grid">
+      {% for card in section.cards %}
+        <article class="collection-item{% if show_coin_value and not card.has_pending_trade %} collection-item-selectable{% endif %}">
       {% if show_coin_value %}
         <input
           class="visually-hidden collection-card-select-input"
@@ -51,11 +54,13 @@
           >Vender</button>
         </div>
       {% endif %}
-    </article>
-  {% empty %}
-    <div class="panel empty-state"><p>{{ empty_message }}</p></div>
-  {% endfor %}
-</div>
+        </article>
+      {% endfor %}
+    </div>
+  </section>
+{% empty %}
+  <div class="panel empty-state"><p>{{ empty_message }}</p></div>
+{% endfor %}
 {% if show_coin_value %}
   </form>
 {% endif %}
