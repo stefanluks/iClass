@@ -1,0 +1,31 @@
+{% extends "plataforma/base.html" %}
+{% block title %}Gerenciar eventos especiais{% endblock %}
+{% block content %}
+  <a class="back-link" href="{% url 'home' %}">← Voltar ao início</a>
+  <div class="section-heading">
+    <h1>Gerenciar eventos especiais</h1>
+    <a class="button button-gold" href="{% url 'create_special_event' %}">Criar evento</a>
+  </div>
+  <div class="stack">
+    {% for event in events %}
+      <article class="panel special-event-management-card">
+        <div>
+          <div class="eyebrow">{% if event.is_active %}ATIVO{% else %}DESATIVADO{% endif %} · ATÉ {{ event.max_points }} PONTOS</div>
+          <h2><a href="{% url 'special_event_detail' event.pk %}">{{ event.title }}</a></h2>
+          <p class="preserve-lines">{{ event.description }}</p>
+        </div>
+        <form action="{% url 'toggle_special_event' event.pk %}" method="post">
+          {% csrf_token %}
+          <button class="button {% if event.is_active %}button-quiet{% else %}button-gold{% endif %}" type="submit">
+            {% if event.is_active %}Desativar evento{% else %}Ativar evento{% endif %}
+          </button>
+        </form>
+      </article>
+    {% empty %}
+      <div class="panel empty-state">
+        <p>Você ainda não criou eventos especiais.</p>
+        <a class="button button-gold" href="{% url 'create_special_event' %}">Criar primeiro evento</a>
+      </div>
+    {% endfor %}
+  </div>
+{% endblock %}

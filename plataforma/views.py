@@ -98,7 +98,9 @@ def home(request):
         request.user.is_staff or has_role(request.user, Profile.Role.TEACHER)
     ):
         context["classrooms"] = Classroom.objects.filter(teacher=request.user)
-        context["special_events"] = SpecialEvent.objects.filter(teacher=request.user)
+        context["special_events"] = SpecialEvent.objects.filter(
+            teacher=request.user, is_active=True
+        )
     elif request.user.is_authenticated and has_role(request.user, Profile.Role.STUDENT):
         context["enrollments"] = Enrollment.objects.filter(student=request.user).select_related(
             "classroom"
@@ -106,6 +108,7 @@ def home(request):
         context["special_events"] = SpecialEvent.objects.filter(
             teacher__classrooms__is_active=True,
             teacher__classrooms__enrollments__student=request.user,
+            is_active=True,
         ).distinct()
     return render(request, "plataforma/home.html", context)
 
@@ -394,6 +397,26 @@ def create_special_event(request):
     })
 
 
+@teacher_required
+def manage_special_events(request):
+    return render(
+        request,
+        "plataforma/manage_special_events.html",
+        {"events": SpecialEvent.objects.filter(teacher=request.user)},
+    )
+
+
+@teacher_required
+@require_POST
+def toggle_special_event(request, event_id):
+    event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user)
+    event.is_active = not event.is_active
+    event.save(update_fields=("is_active",))
+    status = "ativado" if event.is_active else "desativado"
+    messages.success(request, f'Evento "{event.title}" {status}.')
+    return redirect("manage_special_events")
+
+
 @login_required
 def special_event_detail(request, event_id):
     event = get_object_or_404(
@@ -405,6 +428,7 @@ def special_event_detail(request, event_id):
     )
     student_view = (
         has_role(request.user, Profile.Role.STUDENT)
+        and event.is_active
         and (
             event.teacher.classrooms.filter(
                 is_active=True, enrollments__student=request.user
@@ -433,7 +457,9 @@ def special_event_detail(request, event_id):
 @student_required
 @require_POST
 def submit_special_event(request, event_id):
-    event = get_object_or_404(SpecialEvent.objects.select_related("teacher"), pk=event_id)
+    event = get_object_or_404(
+        SpecialEvent.objects.select_related("teacher"), pk=event_id, is_active=True
+    )
     if not event.teacher.classrooms.filter(
         is_active=True, enrollments__student=request.user
     ).exists():

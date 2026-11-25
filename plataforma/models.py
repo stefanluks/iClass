@@ -134,6 +134,7 @@ class SpecialEvent(models.Model):
     title = models.CharField(max_length=160)
     description = models.TextField()
     max_points = models.PositiveIntegerField(default=10)
+    is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

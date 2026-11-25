@@ -45,6 +45,16 @@ urlpatterns = [
         name="create_special_event",
     ),
     path(
+        "eventos/gerenciar/",
+        views.manage_special_events,
+        name="manage_special_events",
+    ),
+    path(
+        "eventos/<int:event_id>/alternar/",
+        views.toggle_special_event,
+        name="toggle_special_event",
+    ),
+    path(
         "eventos/<int:event_id>/",
         views.special_event_detail,
         name="special_event_detail",

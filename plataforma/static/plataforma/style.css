@@ -108,6 +108,10 @@ p { color: var(--muted); line-height: 1.65; }
 .classroom-description { display: -webkit-box; min-height: 48px; margin: 0 0 14px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .classroom-card-content .join-code { margin-top: auto; overflow-wrap: anywhere; }
 .classroom-card-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: auto; padding-top: 14px; }
+.special-event-management-card { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.special-event-management-card h2 { margin: 6px 0; }
+.special-event-management-card p { margin-bottom: 0; }
+@media (max-width: 600px) { .special-event-management-card { align-items: flex-start; flex-direction: column; } }
 .join-code { padding: 11px 13px; border: 1px dashed #c9c4ed; border-radius: 10px; background: #f8f7ff; color: var(--ink); font-size: 14px; }
 .join-code strong { margin-left: 5px; color: var(--violet-dark); font-size: 12px; letter-spacing: .06em; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 30px 0 15px; }
