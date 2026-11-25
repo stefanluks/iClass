@@ -11,6 +11,6 @@ PNG ou WEBP de até 8 MB; os uploads são armazenados em `media/`.
 
 Professores também podem criar eventos especiais, exibidos em destaque dourado
 para os alunos de suas turmas. Cada grupo envia um documento PDF ou DOCX de até
-15 MB e identifica os integrantes, inclusive alunos de outras turmas. O
+200 MB e identifica os integrantes, inclusive alunos de outras turmas. O
 professor define a pontuação máxima e pode aprovar ou reprovar cada entrega;
 quando aprovada, a nota é concedida a todos os integrantes do grupo.

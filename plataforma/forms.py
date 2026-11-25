@@ -24,8 +24,8 @@ from .models import (
 )
 
 User = get_user_model()
-MAX_SUBMISSION_FILE_SIZE = 15 * 1024 * 1024
-MAX_VIDEO_SUBMISSION_FILE_SIZE = 200 * 1024 * 1024
+MAX_SUBMISSION_FILE_SIZE = 200 * 1024 * 1024
+MAX_VIDEO_SUBMISSION_FILE_SIZE = 500 * 1024 * 1024
 MAX_CATALOG_IMAGE_SIZE = 8 * 1024 * 1024
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 DOCUMENT_EXTENSIONS = {".pdf", ".docx"}
@@ -216,7 +216,7 @@ class SpecialEventSubmissionForm(forms.Form):
     def clean_attachment(self):
         attachment = self.cleaned_data["attachment"]
         if attachment.size > MAX_SUBMISSION_FILE_SIZE:
-            raise forms.ValidationError("O arquivo deve ter no máximo 15 MB.")
+            raise forms.ValidationError("O arquivo deve ter no máximo 200 MB.")
         return validate_document_attachment(attachment)
 
 
@@ -262,7 +262,7 @@ class SubmissionForm(forms.ModelForm):
         if video is None:
             return video
         if video.size > MAX_VIDEO_SUBMISSION_FILE_SIZE:
-            raise forms.ValidationError("O vídeo deve ter no máximo 200 MB.")
+            raise forms.ValidationError("O vídeo deve ter no máximo 500 MB.")
 
         extension = Path(video.name).suffix.lower()
         if extension not in VIDEO_TYPES:
@@ -282,7 +282,7 @@ class SubmissionForm(forms.ModelForm):
         if attachment is None:
             return attachment
         if attachment.size > MAX_SUBMISSION_FILE_SIZE:
-            raise forms.ValidationError("O arquivo deve ter no máximo 15 MB.")
+            raise forms.ValidationError("O arquivo deve ter no máximo 200 MB.")
 
         extension = Path(attachment.name).suffix.lower()
         if self.activity.answer_type == Activity.AnswerType.IMAGE:
