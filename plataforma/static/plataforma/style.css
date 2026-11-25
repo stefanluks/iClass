@@ -331,6 +331,7 @@ input:focus, textarea:focus, select:focus { border-color: #968be8; box-shadow: 0
 .submission-tab-panel[hidden] { display: none; }
 .submission-feedback { margin-bottom: 0; }
 .submission-image { display: block; width: min(100%, 560px); max-height: 70vh; margin: 12px 0; border: 1px solid var(--line); border-radius: 12px; object-fit: contain; }
+.submission-video { display: block; width: 100%; max-width: 760px; max-height: 70vh; margin: 12px 0; border-radius: 12px; background: #111; }
 .submission-file-link { margin: 10px 0; }
 .submission-preview-modal { width: min(900px, calc(100vw - 32px)); max-height: min(90vh, 850px); overflow: auto; }
 .submission-preview-modal .gift-modal-header { margin-bottom: 18px; }

@@ -29,6 +29,7 @@ from .forms import (
     SpecialEventSubmissionForm,
     StudentRegistrationForm,
     SubmissionForm,
+    VIDEO_TYPES,
     special_event_member_queryset,
 )
 from .models import (
@@ -696,10 +697,16 @@ def submission_attachment(request, submission_id):
         response["Cache-Control"] = "private, no-store"
         return response
 
-    content_type = image_types.get(extension, "application/octet-stream")
+    content_type = image_types.get(
+        extension, VIDEO_TYPES.get(extension, "application/octet-stream")
+    )
     response = FileResponse(
         submission.attachment.open("rb"),
-        as_attachment=extension not in image_types and extension != ".pdf",
+        as_attachment=(
+            extension not in image_types
+            and extension not in VIDEO_TYPES
+            and extension != ".pdf"
+        ),
         filename=f"resposta{extension}",
         content_type="application/pdf" if extension == ".pdf" else content_type,
     )

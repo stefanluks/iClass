@@ -28,6 +28,7 @@ MAX_SUBMISSION_FILE_SIZE = 15 * 1024 * 1024
 MAX_CATALOG_IMAGE_SIZE = 8 * 1024 * 1024
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 DOCUMENT_EXTENSIONS = {".pdf", ".docx"}
+VIDEO_TYPES = {".mp4": "video/mp4", ".webm": "video/webm", ".ogg": "video/ogg"}
 
 
 def validate_catalog_image(upload):
@@ -238,6 +239,8 @@ class SubmissionForm(forms.ModelForm):
             extensions = (
                 ".jpg,.jpeg,.png,.webp"
                 if activity.answer_type == Activity.AnswerType.IMAGE
+                else ".mp4,.webm,.ogg"
+                if activity.answer_type == Activity.AnswerType.VIDEO
                 else ".pdf,.docx"
             )
             self.fields["attachment"].widget.attrs["accept"] = extensions
@@ -276,6 +279,20 @@ class SubmissionForm(forms.ModelForm):
                 attachment.seek(0)
         elif self.activity.answer_type == Activity.AnswerType.DOCUMENT:
             return validate_document_attachment(attachment)
+        elif self.activity.answer_type == Activity.AnswerType.VIDEO:
+            if extension not in VIDEO_TYPES:
+                raise forms.ValidationError("Envie um vídeo MP4, WEBM ou OGG.")
+            signatures = {".webm": b"\x1aE\xdf\xa3", ".ogg": b"OggS"}
+            if extension in signatures:
+                if not attachment.read(4).startswith(signatures[extension]):
+                    attachment.seek(0)
+                    raise forms.ValidationError("O arquivo não parece ser um vídeo válido.")
+            else:
+                header = attachment.read(64)
+                if b"ftyp" not in header:
+                    attachment.seek(0)
+                    raise forms.ValidationError("O arquivo não parece ser um vídeo MP4 válido.")
+            attachment.seek(0)
         return attachment
 
 

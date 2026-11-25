@@ -106,6 +106,7 @@ class Activity(models.Model):
         TEXT = "text", "Texto"
         IMAGE = "image", "Imagem"
         DOCUMENT = "document", "Documento"
+        VIDEO = "video", "Vídeo"
 
     classroom = models.ForeignKey(Classroom, on_delete=models.CASCADE, related_name="activities")
     title = models.CharField(max_length=160)

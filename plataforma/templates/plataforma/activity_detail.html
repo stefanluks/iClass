@@ -109,6 +109,11 @@
           <a href="{% url 'submission_attachment' submission.pk %}" target="_blank" rel="noopener">
             <img class="submission-image" src="{% url 'submission_attachment' submission.pk %}" alt="Imagem enviada na resposta">
           </a>
+        {% elif activity.answer_type == "video" %}
+          <video class="submission-video" controls preload="metadata" playsinline>
+            <source src="{% url 'submission_attachment' submission.pk %}">
+            Seu navegador não oferece suporte à reprodução de vídeo. <a href="{% url 'submission_attachment' submission.pk %}">Abrir vídeo</a>.
+          </video>
         {% else %}
           <a class="button button-small button-quiet submission-file-link" href="{% url 'submission_attachment' submission.pk %}">Baixar documento</a>
         {% endif %}
@@ -146,6 +151,12 @@
             <label for="attachment">Imagem da resposta</label>
             <input id="attachment" name="attachment" type="file" accept=".jpg,.jpeg,.png,.webp" required>
             <div class="help-text">JPG, PNG ou WEBP. Tamanho máximo: 15 MB.</div>
+          </div>
+        {% elif activity.answer_type == "video" %}
+          <div class="field">
+            <label for="attachment">Vídeo da resposta</label>
+            <input id="attachment" name="attachment" type="file" accept=".mp4,.webm,.ogg" required>
+            <div class="help-text">MP4, WEBM ou OGG. Tamanho máximo: 15 MB.</div>
           </div>
         {% else %}
           <div class="field">

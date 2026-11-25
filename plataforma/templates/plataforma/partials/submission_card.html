@@ -62,6 +62,11 @@
   {% if submission.attachment %}
     {% if activity.answer_type == "image" %}
       <img class="submission-image submission-preview-image" src="{% url 'submission_attachment' submission.pk %}" alt="Imagem enviada por {{ submission.student.username }}">
+    {% elif activity.answer_type == "video" %}
+      <video class="submission-video" controls preload="metadata" playsinline>
+        <source src="{% url 'submission_attachment' submission.pk %}">
+        Seu navegador não oferece suporte à reprodução de vídeo.
+      </video>
     {% elif submission.attachment.name|lower|slice:"-4:" == ".pdf" %}
       <iframe class="submission-document-preview" src="{% url 'submission_attachment' submission.pk %}" title="Documento PDF enviado por {{ submission.student.username }}"></iframe>
     {% else %}
