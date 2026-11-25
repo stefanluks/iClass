@@ -16,6 +16,7 @@ from .models import (
     Spin,
     StudentSubmission,
     TradingOffer,
+    SpecialEvent,
     SpecialEventSubmission
 )
 
@@ -30,7 +31,7 @@ class ProfileInline(admin.StackedInline):
 
 
 admin.site.unregister(User)
-
+admin.site.register(SpecialEvent)
 
 @admin.register(User)
 class PlatformUserAdmin(UserAdmin):
