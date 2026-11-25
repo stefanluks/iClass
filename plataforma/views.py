@@ -643,6 +643,8 @@ def submit_activity(request, activity_id):
     form = SubmissionForm(request.POST, request.FILES, activity=activity)
     if form.is_valid():
         submission = form.save(commit=False)
+        if activity.answer_type == Activity.AnswerType.VIDEO:
+            submission.attachment = form.cleaned_data["video_file"]
         submission.activity = activity
         submission.student = request.user
         try:

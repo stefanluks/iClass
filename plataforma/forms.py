@@ -25,10 +25,16 @@ from .models import (
 
 User = get_user_model()
 MAX_SUBMISSION_FILE_SIZE = 15 * 1024 * 1024
+MAX_VIDEO_SUBMISSION_FILE_SIZE = 200 * 1024 * 1024
 MAX_CATALOG_IMAGE_SIZE = 8 * 1024 * 1024
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 DOCUMENT_EXTENSIONS = {".pdf", ".docx"}
-VIDEO_TYPES = {".mp4": "video/mp4", ".webm": "video/webm", ".ogg": "video/ogg"}
+VIDEO_TYPES = {
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+    ".ogg": "video/ogg",
+}
 
 
 def validate_catalog_image(upload):
@@ -222,6 +228,7 @@ class SubmissionForm(forms.ModelForm):
         widget=forms.Textarea(attrs={"rows": 7, "maxlength": 5000}),
     )
     attachment = forms.FileField(required=False, label="Arquivo da resposta")
+    video_file = forms.FileField(required=False, label="Vídeo da resposta")
 
     class Meta:
         model = StudentSubmission
@@ -233,17 +240,42 @@ class SubmissionForm(forms.ModelForm):
         if activity.answer_type == Activity.AnswerType.TEXT:
             self.fields["answer"].required = True
             self.fields.pop("attachment")
+            self.fields.pop("video_file")
         else:
-            self.fields["attachment"].required = True
             self.fields.pop("answer")
-            extensions = (
-                ".jpg,.jpeg,.png,.webp"
-                if activity.answer_type == Activity.AnswerType.IMAGE
-                else ".mp4,.webm,.ogg"
-                if activity.answer_type == Activity.AnswerType.VIDEO
-                else ".pdf,.docx"
-            )
-            self.fields["attachment"].widget.attrs["accept"] = extensions
+            if activity.answer_type == Activity.AnswerType.VIDEO:
+                self.fields.pop("attachment")
+                self.fields["video_file"].required = True
+                self.fields["video_file"].widget.attrs["accept"] = ".mp4,.mov,.webm,.ogg"
+            else:
+                self.fields.pop("video_file")
+                self.fields["attachment"].required = True
+                extensions = (
+                    ".jpg,.jpeg,.png,.webp"
+                    if activity.answer_type == Activity.AnswerType.IMAGE
+                    else ".pdf,.docx"
+                )
+                self.fields["attachment"].widget.attrs["accept"] = extensions
+
+    def clean_video_file(self):
+        video = self.cleaned_data.get("video_file")
+        if video is None:
+            return video
+        if video.size > MAX_VIDEO_SUBMISSION_FILE_SIZE:
+            raise forms.ValidationError("O vídeo deve ter no máximo 200 MB.")
+
+        extension = Path(video.name).suffix.lower()
+        if extension not in VIDEO_TYPES:
+            raise forms.ValidationError("Envie um vídeo MP4, MOV, WEBM ou OGG.")
+        signatures = {".webm": b"\x1aE\xdf\xa3", ".ogg": b"OggS"}
+        if extension in signatures:
+            valid_video = video.read(4).startswith(signatures[extension])
+        else:
+            valid_video = b"ftyp" in video.read(64)
+        video.seek(0)
+        if not valid_video:
+            raise forms.ValidationError("O arquivo enviado não parece ser um vídeo válido.")
+        return video
 
     def clean_attachment(self):
         attachment = self.cleaned_data.get("attachment")
@@ -279,20 +311,6 @@ class SubmissionForm(forms.ModelForm):
                 attachment.seek(0)
         elif self.activity.answer_type == Activity.AnswerType.DOCUMENT:
             return validate_document_attachment(attachment)
-        elif self.activity.answer_type == Activity.AnswerType.VIDEO:
-            if extension not in VIDEO_TYPES:
-                raise forms.ValidationError("Envie um vídeo MP4, WEBM ou OGG.")
-            signatures = {".webm": b"\x1aE\xdf\xa3", ".ogg": b"OggS"}
-            if extension in signatures:
-                if not attachment.read(4).startswith(signatures[extension]):
-                    attachment.seek(0)
-                    raise forms.ValidationError("O arquivo não parece ser um vídeo válido.")
-            else:
-                header = attachment.read(64)
-                if b"ftyp" not in header:
-                    attachment.seek(0)
-                    raise forms.ValidationError("O arquivo não parece ser um vídeo MP4 válido.")
-            attachment.seek(0)
         return attachment
 
 
