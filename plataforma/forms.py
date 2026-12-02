@@ -162,13 +162,20 @@ class ActivityForm(forms.ModelForm):
 
 
 class SpecialEventForm(forms.ModelForm):
+    game_type = forms.ChoiceField(
+        label="Tipo de evento",
+        choices=(("", "Evento de entrega"), ("crystal_rush", "Minigame: Caça aos cristais")),
+        required=False,
+    )
+
     class Meta:
         model = SpecialEvent
-        fields = ("title", "description", "max_points")
+        fields = ("title", "description", "max_points", "game_type")
         labels = {
             "title": "Título",
             "description": "Descrição",
             "max_points": "Pontuação máxima",
+            "game_type": "Tipo de evento",
         }
         widgets = {
             "description": forms.Textarea(attrs={"rows": 5}),

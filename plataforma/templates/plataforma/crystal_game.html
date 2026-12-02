@@ -1,0 +1,76 @@
+{% extends "plataforma/base.html" %}
+{% load static %}
+{% block title %}Caça aos cristais · {{ event.title }}{% endblock %}
+{% block content %}
+<section class="crystal-page">
+  <a class="back-link" href="{% url 'home' %}">← Início</a>
+  <div class="eyebrow">MINIGAME · EVENTO</div>
+  <h1>{{ event.title }}</h1>
+  <p>{{ event.description }}</p>
+  <div class="crystal-layout">
+    <section class="panel crystal-arena-panel">
+      <div class="crystal-arena-heading"><h2 id="game-status">Lobby aberto</h2><strong id="game-clock">{{ game.duration_minutes }} min</strong></div>
+      <div class="crystal-arena" id="crystal-arena" aria-label="Mapa da caça aos cristais"><canvas id="crystal-canvas" width="900" height="600"></canvas></div>
+      <p class="help-text">Use WASD ou as setas para mover. Pressione espaço perto de alguém para empurrar.</p>
+      {% if is_teacher %}
+        <div class="crystal-teacher-controls">
+          <form method="post" action="{% url 'crystal_game_duration' event.pk %}">{% csrf_token %}<label for="duration">Duração</label><select id="duration" name="duration" {% if game.status != 'lobby' %}disabled{% endif %}><option value="5" {% if game.duration_minutes == 5 %}selected{% endif %}>5 minutos</option><option value="10" {% if game.duration_minutes == 10 %}selected{% endif %}>10 minutos</option><option value="15" {% if game.duration_minutes == 15 %}selected{% endif %}>15 minutos</option></select><button class="button button-quiet" {% if game.status != 'lobby' %}disabled{% endif %}>Salvar duração</button></form>
+          {% if game.status == 'lobby' %}<form method="post" action="{% url 'crystal_game_start' event.pk %}">{% csrf_token %}<button class="button button-gold">Iniciar partida</button></form>{% endif %}
+        </div>
+        <p>O vencedor recebe <strong>{{ event.max_points }} pontos</strong>.</p>
+      {% elif game.status == 'lobby' and not player %}
+        <section class="crystal-join-form" id="crystal-join-panel">
+          <h3>Escolha sua carta para entrar</h3>
+          <p>Clique em uma carta C. Ela ser&aacute; usada como ficha e desaparecer&aacute; da sua cole&ccedil;&atilde;o; sua cor ser&aacute; escolhida automaticamente.</p>
+          {% if cards %}
+            <div class="crystal-card-grid">
+              {% for card in cards %}
+                <form class="crystal-card-form" method="post" action="{% url 'crystal_game_join' event.pk %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="card" value="{{ card.pk }}">
+                  <button class="crystal-card-choice" type="submit" aria-label="Usar {{ card.definition.name }} e entrar no jogo">
+                    <span class="crystal-card-art">
+                      {% if card.definition.uploaded_image %}<img src="{{ card.definition.uploaded_image.url }}" alt="">
+                      {% elif card.definition.image %}<img src="{% static card.definition.image %}" alt="">
+                      {% else %}<span class="stake-fallback">{{ card.definition.name }}</span>{% endif %}
+                    </span>
+                    <strong>{{ card.definition.name }}</strong>
+                    <span class="crystal-rarity">RARIDADE C</span>
+                    <span class="crystal-card-cta">Usar carta e entrar</span>
+                  </button>
+                </form>
+              {% endfor %}
+            </div>
+          {% else %}<p>Voc&ecirc; n&atilde;o tem cartas C dispon&iacute;veis para entrar.</p>{% endif %}
+        </section>
+      {% elif player %}<p class="crystal-joined">Você está no lobby com sua carta já usada. Aguarde o professor iniciar.</p>
+      {% elif not is_teacher %}<p class="crystal-joined" id="join-closed">As entradas estão fechadas. O professor já iniciou ou encerrou a partida.</p>{% endif %}
+    </section>
+    <aside class="panel crystal-roster"><h2>Jogadores <span id="player-count">{{ players|length }}</span></h2><ol id="player-list">{% for p in players %}<li><i style="--choice-color:{{ p.color }}"></i>{{ p.student.username }} <b>{{ p.score }}</b></li>{% empty %}<li class="empty-roster">Aguardando alunos</li>{% endfor %}</ol>
+      {% if game.status == 'finished' %}<p class="crystal-winner">{% if game.winner_id %}🏆 Partida encerrada! Confira o vencedor no placar.{% else %}Partida encerrada.{% endif %}</p>{% endif %}
+    </aside>
+  </div>
+</section>
+<style>
+.crystal-page{max-width:1180px;margin:auto}.crystal-layout{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:1rem;margin-top:1.5rem}.crystal-arena-panel,.crystal-roster{padding:1.2rem}.crystal-arena-heading,.crystal-teacher-controls,.crystal-teacher-controls form{display:flex;align-items:center;justify-content:space-between;gap:.75rem}.crystal-arena-heading h2{margin:.2rem 0}.crystal-arena{position:relative;background:#142235;border:3px solid #2b425e;border-radius:16px;overflow:hidden;margin-top:.75rem;aspect-ratio:3/2}.crystal-arena canvas{display:block;width:100%;height:100%}.crystal-teacher-controls{flex-wrap:wrap;margin:1rem 0}.crystal-teacher-controls form{justify-content:flex-start}.crystal-join-form{display:grid;gap:.7rem;margin-top:1.2rem}.crystal-color-list{display:flex;align-items:center;gap:.55rem;flex-wrap:wrap}.crystal-color-list>span{width:100%}.crystal-color-choice input{position:absolute;opacity:0}.crystal-color-choice i,.crystal-roster li i{display:inline-block;width:28px;height:28px;background:var(--choice-color);border:3px solid white;border-radius:7px;cursor:pointer}.crystal-color-choice input:checked+i{outline:3px solid #18283d;box-shadow:0 0 0 5px #f6bf55}.crystal-roster ol{padding-left:1.7rem}.crystal-roster li{padding:.45rem 0}.crystal-roster li i{width:14px;height:14px;vertical-align:middle;margin-right:.4rem;border:1px solid #fff}.crystal-roster li b{float:right}.crystal-joined,.crystal-winner{padding:.8rem;border-radius:10px;background:#fff4d5}.card-disappearing{animation:cardVanish .65s ease-in forwards;pointer-events:none}@keyframes cardVanish{to{opacity:0;transform:translateY(-30px) scale(.4) rotate(12deg);filter:blur(5px)}}.crystal-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:1rem;margin-top:.5rem}.crystal-card-form{margin:0}.crystal-card-choice{display:grid;justify-items:center;gap:.45rem;width:100%;height:100%;padding:.8rem;border:1px solid #d2dce7;border-radius:16px;background:linear-gradient(155deg,#fff,#e9f0f7);color:#1b2d42;cursor:pointer;text-align:center;box-shadow:0 5px 14px #1b2d4217;transition:transform .18s,box-shadow .18s,border-color .18s}.crystal-card-choice:hover,.crystal-card-choice:focus-visible{transform:translateY(-4px);border-color:#f6bf55;box-shadow:0 12px 24px #1b2d4226;outline:3px solid #f6bf5570}.crystal-card-art{display:grid;place-items:center;width:125px;height:165px;overflow:hidden;border-radius:10px;background:#243b56}.crystal-card-art img{width:100%;height:100%;object-fit:cover}.crystal-card-art .stake-fallback{box-sizing:border-box}.crystal-rarity{font-size:.72rem;font-weight:800;letter-spacing:.08em;color:#65788c}.crystal-card-cta{font-size:.84rem;font-weight:700;color:#9a6700}.crystal-card-choice.card-disappearing{animation:cardVanish .65s ease-in forwards;pointer-events:none}.crystal-stake-card{display:grid;justify-items:center;gap:.4rem;width:145px;margin:.4rem auto 1rem;padding:.65rem;border:1px solid #cfdae5;border-radius:14px;background:linear-gradient(145deg,#fff,#e8eef5);box-shadow:0 8px 20px #17304a22;transition:transform .65s,opacity .65s,filter .65s}.crystal-stake-card img,.stake-fallback{width:120px;height:160px;object-fit:cover;border-radius:9px}.stake-fallback{display:grid;place-content:center;text-align:center;background:#243b56;color:white;padding:.5rem}.stake-fallback small{margin-top:.5rem}.crystal-stake-card span{font-size:.75rem;text-align:center}.crystal-stake-card.card-disappearing{transform:translateY(-80px) rotateY(180deg) scale(.15);opacity:0;filter:blur(8px)}
+@media(max-width:800px){.crystal-layout{grid-template-columns:1fr}.crystal-roster{order:2}}
+</style>
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js" crossorigin="anonymous"></script>
+<script>
+(() => {
+ const gameId={{ game.pk }}, isTeacher={{ is_teacher|yesno:"true,false" }}, myId={{ request.user.pk }};
+ const canvas=document.getElementById('crystal-canvas'), ctx=canvas.getContext('2d'), status=document.getElementById('game-status'), clock=document.getElementById('game-clock'), list=document.getElementById('player-list');
+ let state={players:[],crystals:[]}, keys=new Set(), lastMove=0;
+ const socket=window.io?io({auth:{game_id:gameId}}):null;
+ if(socket){socket.on('state',s=>{state=s;if(s.status==='lobby')status.textContent='Lobby aberto';if(s.status==='playing')status.textContent='Partida em andamento';if(s.status==='finished')status.textContent='Partida encerrada';if(s.status!=='lobby'){const joinPanel=document.getElementById('crystal-join-panel');if(joinPanel){joinPanel.hidden=true;let notice=document.getElementById('join-closed');if(!notice){notice=document.createElement('p');notice.id='join-closed';notice.className='crystal-joined';notice.textContent='As entradas estão fechadas. O professor já iniciou a partida.';joinPanel.after(notice);}}}document.getElementById('player-count').textContent=s.players.length;list.innerHTML=s.players.slice().sort((a,b)=>b.score-a.score).map(p=>`<li><i style="--choice-color:${p.color}"></i>${escapeText(p.student__username)} <b>${p.score}</b></li>`).join('')||'<li class="empty-roster">Aguardando alunos</li>';if(s.ends_at){let seconds=Math.max(0,Math.ceil((new Date(s.ends_at)-Date.now())/1000));clock.textContent=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`}else clock.textContent=`${s.duration} min`;});setInterval(()=>socket.emit('sync'),1000);}
+ function escapeText(s){const e=document.createElement('span');e.textContent=s;return e.innerHTML}
+ document.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault();keys.add(e.key.toLowerCase())});document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+ function loop(now){requestAnimationFrame(loop);ctx.clearRect(0,0,900,600);ctx.fillStyle='#17283c';ctx.fillRect(0,0,900,600);ctx.strokeStyle='rgba(155,190,220,.09)';for(let x=0;x<900;x+=45){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,600);ctx.stroke()}for(let y=0;y<600;y+=45){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(900,y);ctx.stroke()}
+ (state.crystals||[]).forEach(c=>{let x=c.x*9,y=c.y*6;ctx.save();ctx.translate(x,y);ctx.rotate(Math.PI/4);ctx.fillStyle='#7ef9ff';ctx.shadowColor='#2de2e6';ctx.shadowBlur=17;ctx.fillRect(-8,-8,16,16);ctx.restore()});
+ if(state.status==='finished'&&state.winner_id){const winner=state.players.find(p=>p.student_id===state.winner_id);if(winner)status.textContent=`${winner.student__username} venceu · ${state.winner_points} pontos`;}
+ state.players.forEach(p=>{let x=p.x*9,y=p.y*6;ctx.fillStyle=p.color;ctx.shadowColor=p.color;ctx.shadowBlur=12;ctx.fillRect(x-13,y-13,26,26);ctx.shadowBlur=0;ctx.fillStyle='white';ctx.font='14px sans-serif';ctx.textAlign='center';ctx.fillText(p.student__username,x,y-19);ctx.fillText(String(p.score),x,y+28);if(!isTeacher&&p.student_id===myId&&state.status==='playing'&&now-lastMove>90){let dx=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0),dy=(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0);if(dx||dy||keys.has(' ')){const mag=Math.hypot(dx,dy)||1;socket?.emit('move',{x:p.x+dx/mag*1.7,y:p.y+dy/mag*1.7,push:keys.has(' ')});lastMove=now}}});}
+ requestAnimationFrame(loop);
+ document.querySelectorAll('.crystal-card-choice').forEach(button=>button.addEventListener('click',e=>{e.preventDefault();const form=button.form;button.classList.add('card-disappearing');setTimeout(()=>form.submit(),650)}));
+})();
+</script>
+{% endblock %}
