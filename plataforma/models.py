@@ -134,6 +134,7 @@ class SpecialEvent(models.Model):
     title = models.CharField(max_length=160)
     description = models.TextField()
     max_points = models.PositiveIntegerField(default=10)
+    game_type = models.CharField(max_length=20, blank=True, default="")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -142,6 +143,37 @@ class SpecialEvent(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class CrystalGame(models.Model):
+    class Status(models.TextChoices):
+        LOBBY = "lobby", "Lobby"
+        PLAYING = "playing", "Em andamento"
+        FINISHED = "finished", "Finalizada"
+
+    event = models.OneToOneField(SpecialEvent, on_delete=models.CASCADE, related_name="crystal_game")
+    duration_minutes = models.PositiveSmallIntegerField(default=5)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.LOBBY)
+    started_at = models.DateTimeField(null=True, blank=True)
+    ends_at = models.DateTimeField(null=True, blank=True)
+    winner_id = models.PositiveBigIntegerField(null=True, blank=True)
+    crystals = models.JSONField(default=list, blank=True)
+
+
+class CrystalGamePlayer(models.Model):
+    game = models.ForeignKey(CrystalGame, on_delete=models.CASCADE, related_name="players")
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    card = models.OneToOneField("CardInstance", on_delete=models.PROTECT)
+    color = models.CharField(max_length=7)
+    x = models.FloatField(default=0)
+    y = models.FloatField(default=0)
+    score = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("game", "student"), name="unique_crystal_game_player"),
+            models.UniqueConstraint(fields=("game", "color"), name="unique_crystal_game_color"),
+        ]
 
 
 class SpecialEventSubmission(models.Model):

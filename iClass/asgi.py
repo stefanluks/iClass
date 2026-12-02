@@ -14,3 +14,8 @@ from django.core.asgi import get_asgi_application
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'iClass.settings')
 
 application = get_asgi_application()
+
+from plataforma.game_socket import sio
+import socketio
+
+application = socketio.ASGIApp(sio, other_asgi_app=application, socketio_path="socket.io")
