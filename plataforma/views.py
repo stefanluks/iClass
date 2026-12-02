@@ -1,5 +1,6 @@
 from functools import wraps
 from pathlib import Path
+import re
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
@@ -459,11 +460,25 @@ def special_event_detail(request, event_id):
     return render(request, "plataforma/special_event_detail.html", context)
 
 
-CRYSTAL_COLORS = ("#ef476f", "#118ab2", "#06d6a0", "#ffd166", "#9b5de5", "#f15bb5", "#fb8500", "#577590")
+CRYSTAL_COLOR_PATTERN = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
 def _crystal_game(event):
     return CrystalGame.objects.get_or_create(event=event)[0]
+
+
+def _crystal_available_cards(student):
+    return CardInstance.objects.filter(
+        owner=student, is_sold=False, definition__rarity=CardDefinition.Rarity.C
+    ).exclude(
+        offers_made__status=TradingOffer.Status.PENDING
+    ).exclude(
+        offers_requested__status=TradingOffer.Status.PENDING
+    ).select_related("definition").distinct()
+
+
+def _crystal_card_session_key(event_id):
+    return f"crystal_game_card_{event_id}"
 
 
 @login_required
@@ -477,13 +492,57 @@ def crystal_game_lobby(request, event_id):
     ).exists()
     if not teacher_view and not student_view:
         raise PermissionDenied
+
     game = _crystal_game(event)
     player = game.players.filter(student=request.user).first() if student_view else None
-    cards = CardInstance.objects.filter(owner=request.user, is_sold=False, definition__rarity=CardDefinition.Rarity.C).exclude(offers_made__status=TradingOffer.Status.PENDING).exclude(offers_requested__status=TradingOffer.Status.PENDING).select_related("definition").distinct() if student_view and player is None else []
+    winner = game.players.select_related("student").filter(student_id=game.winner_id).first() if game.winner_id else None
+    step = "finished" if game.status == CrystalGame.Status.FINISHED else "lobby"
+    selected_card = None
+    cards = []
+    if student_view and player is None and game.status == CrystalGame.Status.LOBBY:
+        pending_id = request.session.get(_crystal_card_session_key(event.pk))
+        if pending_id:
+            selected_card = _crystal_available_cards(request.user).filter(pk=pending_id).first()
+        if selected_card:
+            step = "colors"
+        else:
+            request.session.pop(_crystal_card_session_key(event.pk), None)
+            step = "card"
+            cards = _crystal_available_cards(request.user)
+    elif student_view and player is None and game.status != CrystalGame.Status.FINISHED:
+        step = "closed"
+
     return render(request, "plataforma/crystal_game.html", {
-        "event": event, "game": game, "is_teacher": teacher_view, "player": player,
-        "cards": cards, "players": game.players.select_related("student").order_by("student__username"),
+        "event": event,
+        "game": game,
+        "is_teacher": teacher_view,
+        "player": player,
+        "winner": winner,
+        "step": step,
+        "selected_card": selected_card,
+        "cards": cards,
+        "players": game.players.select_related("student").order_by("student__username"),
     })
+
+
+@student_required
+@require_POST
+def crystal_game_choose_card(request, event_id):
+    event = get_object_or_404(SpecialEvent, pk=event_id, game_type="crystal_rush", is_active=True)
+    if not event.teacher.classrooms.filter(is_active=True, enrollments__student=request.user).exists():
+        raise PermissionDenied
+    game = _crystal_game(event)
+    if game.status != CrystalGame.Status.LOBBY:
+        messages.error(request, "As entradas para a partida foram fechadas.")
+        return redirect("crystal_game_lobby", event_id=event.pk)
+    if game.players.filter(student=request.user).exists():
+        return redirect("crystal_game_lobby", event_id=event.pk)
+    card = get_object_or_404(
+        _crystal_available_cards(request.user),
+        pk=request.POST.get("card"),
+    )
+    request.session[_crystal_card_session_key(event.pk)] = card.pk
+    return redirect("crystal_game_lobby", event_id=event.pk)
 
 
 @student_required
@@ -493,44 +552,45 @@ def crystal_game_join(request, event_id):
     if not event.teacher.classrooms.filter(is_active=True, enrollments__student=request.user).exists():
         raise PermissionDenied
     game = _crystal_game(event)
+    session_key = _crystal_card_session_key(event.pk)
+    card_id = request.session.get(session_key)
+    if not card_id or str(request.POST.get("card")) != str(card_id):
+        messages.error(request, "Escolha uma carta antes de personalizar o quadrado.")
+        return redirect("crystal_game_lobby", event_id=event.pk)
     if game.status != CrystalGame.Status.LOBBY:
+        request.session.pop(session_key, None)
         messages.error(request, "O lobby ja foi fechado.")
         return redirect("crystal_game_lobby", event_id=event.pk)
     if game.players.filter(student=request.user).exists():
+        request.session.pop(session_key, None)
         return redirect("crystal_game_lobby", event_id=event.pk)
 
-    available_cards = CardInstance.objects.exclude(
-        offers_made__status=TradingOffer.Status.PENDING
-    ).exclude(offers_requested__status=TradingOffer.Status.PENDING).distinct()
-    card = get_object_or_404(
-        available_cards,
-        pk=request.POST.get("card"),
-        owner=request.user,
-        is_sold=False,
-        definition__rarity=CardDefinition.Rarity.C,
-    )
+    color = request.POST.get("color", "#118ab2")
+    border_color = request.POST.get("border_color", "#17283c")
+    if not CRYSTAL_COLOR_PATTERN.fullmatch(color) or not CRYSTAL_COLOR_PATTERN.fullmatch(border_color):
+        messages.error(request, "Escolha cores validas para o quadrado.")
+        return redirect("crystal_game_lobby", event_id=event.pk)
+
     try:
         with transaction.atomic():
             game = CrystalGame.objects.select_for_update().get(pk=game.pk)
             if game.status != CrystalGame.Status.LOBBY:
                 raise ValueError("Lobby closed")
-            card = CardInstance.objects.select_for_update().exclude(
-                offers_made__status=TradingOffer.Status.PENDING
-            ).exclude(offers_requested__status=TradingOffer.Status.PENDING).distinct().get(
-                pk=card.pk,
-                owner=request.user,
-                is_sold=False,
-                definition__rarity=CardDefinition.Rarity.C,
-            )
-            used_colors = set(game.players.values_list("color", flat=True))
-            color = next((candidate for candidate in CRYSTAL_COLORS if candidate not in used_colors), None)
-            if color is None:
-                raise ValueError("No colors available")
+            card = _crystal_available_cards(request.user).select_for_update().get(pk=card_id)
             card.is_sold = True
             card.save(update_fields=("is_sold",))
-            CrystalGamePlayer.objects.create(game=game, student=request.user, card=card, color=color)
+            CrystalGamePlayer.objects.create(
+                game=game,
+                student=request.user,
+                card=card,
+                color=color,
+                border_color=border_color,
+            )
     except (IntegrityError, CardInstance.DoesNotExist, ValueError):
-        messages.error(request, "Nao foi possivel entrar. Atualize a pagina e tente outra carta.")
+        messages.error(request, "Nao foi possivel concluir a entrada. Escolha outra carta e tente novamente.")
+        request.session.pop(session_key, None)
+        return redirect("crystal_game_lobby", event_id=event.pk)
+    request.session.pop(session_key, None)
     return redirect("crystal_game_lobby", event_id=event.pk)
 
 
@@ -543,8 +603,8 @@ def crystal_game_duration(request, event_id):
         duration = int(request.POST.get("duration", ""))
     except ValueError:
         duration = 0
-    if game.status != CrystalGame.Status.LOBBY or duration not in (5, 10, 15):
-        messages.error(request, "Escolha 5, 10 ou 15 minutos enquanto o lobby estiver aberto.")
+    if game.status != CrystalGame.Status.LOBBY or duration not in (1, 3, 5):
+        messages.error(request, "Escolha 1, 3 ou 5 minutos enquanto o lobby estiver aberto.")
     else:
         game.duration_minutes = duration
         game.save(update_fields=("duration_minutes",))
@@ -563,21 +623,25 @@ def crystal_game_start(request, event_id):
     started = False
     with transaction.atomic():
         game = CrystalGame.objects.select_for_update().get(pk=game.pk)
-        if game.status == CrystalGame.Status.LOBBY and game.players.exists():
+        if game.status == CrystalGame.Status.LOBBY and game.players.count() >= 2:
             game.status = CrystalGame.Status.PLAYING
             game.started_at = timezone.now()
             game.ends_at = game.started_at + timedelta(minutes=game.duration_minutes)
-            game.crystals = [{"id": i, "x": random.randint(4, 96), "y": random.randint(4, 96)} for i in range(25)]
-            game.save(update_fields=("status", "started_at", "ends_at", "crystals"))
+            game.crystals = [{"id": i, "x": random.randint(3, 97), "y": random.randint(3, 97)} for i in range(100)]
+            game.lightning = {"id": "lightning", "x": random.randint(5, 95), "y": random.randint(5, 95)}
+            game.next_crystal_at = game.started_at + timedelta(seconds=3)
+            game.save(update_fields=("status", "started_at", "ends_at", "crystals", "lightning", "next_crystal_at"))
             for player in game.players.all():
                 player.x, player.y = random.uniform(5, 95), random.uniform(5, 95)
                 player.score = 0
-                player.save(update_fields=("x", "y", "score"))
+                player.speed_boost = False
+                player.speed_boost_until = None
+                player.save(update_fields=("x", "y", "score", "speed_boost", "speed_boost_until"))
             started = True
     if started:
         messages.success(request, "Partida iniciada!")
     else:
-        messages.error(request, "Precisa haver alunos no lobby para iniciar a partida.")
+        messages.error(request, "Precisa haver pelo menos dois alunos no lobby para iniciar.")
     return redirect("crystal_game_lobby", event_id=event.pk)
 
 

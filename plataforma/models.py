@@ -152,12 +152,16 @@ class CrystalGame(models.Model):
         FINISHED = "finished", "Finalizada"
 
     event = models.OneToOneField(SpecialEvent, on_delete=models.CASCADE, related_name="crystal_game")
-    duration_minutes = models.PositiveSmallIntegerField(default=5)
+    duration_minutes = models.PositiveSmallIntegerField(
+        default=3, choices=((1, "1 minuto"), (3, "3 minutos"), (5, "5 minutos"))
+    )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.LOBBY)
     started_at = models.DateTimeField(null=True, blank=True)
     ends_at = models.DateTimeField(null=True, blank=True)
     winner_id = models.PositiveBigIntegerField(null=True, blank=True)
     crystals = models.JSONField(default=list, blank=True)
+    lightning = models.JSONField(default=None, null=True, blank=True)
+    next_crystal_at = models.DateTimeField(null=True, blank=True)
 
 
 class CrystalGamePlayer(models.Model):
@@ -165,14 +169,16 @@ class CrystalGamePlayer(models.Model):
     student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     card = models.OneToOneField("CardInstance", on_delete=models.PROTECT)
     color = models.CharField(max_length=7)
+    border_color = models.CharField(max_length=7, default="#17283c")
     x = models.FloatField(default=0)
     y = models.FloatField(default=0)
     score = models.PositiveIntegerField(default=0)
+    speed_boost = models.BooleanField(default=False)
+    speed_boost_until = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=("game", "student"), name="unique_crystal_game_player"),
-            models.UniqueConstraint(fields=("game", "color"), name="unique_crystal_game_color"),
         ]
 
 

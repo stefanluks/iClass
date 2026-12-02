@@ -60,6 +60,7 @@ urlpatterns = [
         name="special_event_detail",
     ),
     path("eventos/<int:event_id>/jogar/", views.crystal_game_lobby, name="crystal_game_lobby"),
+    path("eventos/<int:event_id>/jogar/carta/", views.crystal_game_choose_card, name="crystal_game_choose_card"),
     path("eventos/<int:event_id>/jogar/entrar/", views.crystal_game_join, name="crystal_game_join"),
     path("eventos/<int:event_id>/jogar/iniciar/", views.crystal_game_start, name="crystal_game_start"),
     path("eventos/<int:event_id>/jogar/tempo/", views.crystal_game_duration, name="crystal_game_duration"),
