@@ -24,4 +24,14 @@
       <button class="button button-wide" type="submit">{{ submit_label|default:"Salvar" }}</button>
     </form>
   </section>
+  <script>
+    (() => {
+      const typeField = document.getElementById("id_game_type");
+      const rarityField = document.getElementById("id_kahoot_card_rarity")?.closest(".field");
+      if (!typeField || !rarityField) return;
+      const syncRarityField = () => { rarityField.hidden = typeField.value !== "kahoot_live"; };
+      typeField.addEventListener("change", syncRarityField);
+      syncRarityField();
+    })();
+  </script>
 {% endblock %}

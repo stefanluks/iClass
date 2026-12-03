@@ -11,6 +11,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import CrystalGame, CrystalGamePlayer, KahootGame, KahootPlayer, Profile
@@ -65,7 +66,9 @@ def _authorize(cookie, game_id, game_type="crystal_rush"):
     elif game_type == "kahoot_live":
         game = KahootGame.objects.select_related("event").filter(pk=game_id, event__is_active=True).first()
         lobby_status = KahootGame.Status.LOBBY
-        player = KahootPlayer.objects.filter(game=game, student=user, card__is_sold=True).exists() if game else False
+        player = KahootPlayer.objects.filter(game=game, student=user).filter(
+            Q(card__isnull=True) | Q(card__is_sold=True)
+        ).exists() if game else False
     else:
         return None
     if not game:
@@ -199,13 +202,15 @@ def _kahoot_answer(game_id, user_id, answer):
         except (TypeError, ValueError, IndexError):
             return False
         player = KahootPlayer.objects.select_for_update().filter(
-            game=game, student_id=user_id, card__is_sold=True
-        ).first()
+            game=game, student_id=user_id
+        ).filter(Q(card__isnull=True) | Q(card__is_sold=True)).first()
         if not player or player.last_answer is not None or answer not in range(4):
             return False
         player.last_answer = answer
         if answer == question.correct_index:
-            player.score += 1000
+            elapsed_seconds = max(0, (timezone.now() - game.question_started_at).total_seconds())
+            speed_points = max(1, int(1000 / (1 + elapsed_seconds)))
+            player.score += speed_points
         player.save(update_fields=("last_answer", "score"))
         return True
 

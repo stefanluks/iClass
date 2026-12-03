@@ -173,17 +173,20 @@ class SpecialEventForm(forms.ModelForm):
         self.fields["game_type"].choices = (
             ("", "Evento de entrega"),
             ("crystal_rush", "Minigame: Caça aos cristais"),
-            ("kahoot_live", "Quiz ao vivo (carta B)"),
+            ("kahoot_live", "Quiz ao vivo"),
         )
+        self.fields["kahoot_card_rarity"].label = "Carta para entrar no quiz"
+        self.fields["kahoot_card_rarity"].help_text = "Escolha a raridade exigida ou Sem carta. Essa opção é usada apenas no quiz ao vivo."
 
     class Meta:
         model = SpecialEvent
-        fields = ("title", "description", "max_points", "game_type")
+        fields = ("title", "description", "max_points", "game_type", "kahoot_card_rarity")
         labels = {
             "title": "Título",
             "description": "Descrição",
             "max_points": "Pontuação máxima",
             "game_type": "Tipo de evento",
+            "kahoot_card_rarity": "Carta para entrar no quiz",
         }
         widgets = {
             "description": forms.Textarea(attrs={"rows": 5}),
