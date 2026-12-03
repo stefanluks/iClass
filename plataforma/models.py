@@ -135,6 +135,12 @@ class SpecialEvent(models.Model):
     description = models.TextField()
     max_points = models.PositiveIntegerField(default=10)
     game_type = models.CharField(max_length=20, blank=True, default="")
+    kahoot_card_rarity = models.CharField(
+        max_length=2,
+        choices=(("", "Sem carta"), ("C", "C"), ("B", "B"), ("A", "A"), ("S", "S"), ("S+", "S+")),
+        blank=True,
+        default="B",
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -208,7 +214,7 @@ class KahootQuestion(models.Model):
 class KahootPlayer(models.Model):
     game = models.ForeignKey(KahootGame, on_delete=models.CASCADE, related_name="players")
     student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    card = models.OneToOneField("CardInstance", on_delete=models.PROTECT)
+    card = models.OneToOneField("CardInstance", on_delete=models.PROTECT, null=True, blank=True)
     score = models.PositiveIntegerField(default=0)
     last_answer = models.PositiveSmallIntegerField(null=True, blank=True)
 

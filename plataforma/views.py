@@ -662,9 +662,9 @@ def _kahoot_access(request, event):
     return teacher, student
 
 
-def _kahoot_available_cards(student):
+def _kahoot_available_cards(student, rarity):
     return CardInstance.objects.filter(
-        owner=student, is_sold=False, definition__rarity=CardDefinition.Rarity.B
+        owner=student, is_sold=False, definition__rarity=rarity
     ).exclude(offers_made__status=TradingOffer.Status.PENDING).exclude(
         offers_requested__status=TradingOffer.Status.PENDING
     ).select_related("definition").distinct()
@@ -676,10 +676,13 @@ def kahoot_lobby(request, event_id):
     teacher, student = _kahoot_access(request, event)
     game, _ = KahootGame.objects.get_or_create(event=event)
     player = game.players.filter(student=request.user).select_related("student").first() if student else None
-    cards = _kahoot_available_cards(request.user) if student and player is None and game.status == KahootGame.Status.LOBBY else []
+    needs_card = bool(event.kahoot_card_rarity)
+    cards = _kahoot_available_cards(request.user, event.kahoot_card_rarity) if (
+        student and player is None and game.status == KahootGame.Status.LOBBY and needs_card
+    ) else []
     return render(request, "plataforma/kahoot.html", {
         "event": event, "game": game, "is_teacher": teacher, "player": player,
-        "cards": cards, "questions": event.kahoot_questions.all(),
+        "cards": cards, "needs_card": needs_card, "questions": event.kahoot_questions.all(),
         "players": game.players.select_related("student").order_by("-score", "student__username"),
     })
 
@@ -697,12 +700,16 @@ def kahoot_join(request, event_id):
             game = KahootGame.objects.select_for_update().get(pk=game.pk)
             if game.status != KahootGame.Status.LOBBY:
                 raise ValueError
-            card = _kahoot_available_cards(request.user).select_for_update().get(pk=request.POST.get("card"))
-            card.is_sold = True
-            card.save(update_fields=("is_sold",))
+            card = None
+            if event.kahoot_card_rarity:
+                card = _kahoot_available_cards(request.user, event.kahoot_card_rarity).select_for_update().get(
+                    pk=request.POST.get("card")
+                )
+                card.is_sold = True
+                card.save(update_fields=("is_sold",))
             KahootPlayer.objects.create(game=game, student=request.user, card=card)
     except (IntegrityError, CardInstance.DoesNotExist, ValueError):
-        messages.error(request, "Não foi possível entrar com essa carta B.")
+        messages.error(request, "Não foi possível entrar no quiz com essa carta.")
     return redirect("kahoot_lobby", event_id=event.pk)
 
 
