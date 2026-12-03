@@ -39,6 +39,9 @@ from .models import (
     CardInstance,
     CrystalGame,
     CrystalGamePlayer,
+    KahootGame,
+    KahootPlayer,
+    KahootQuestion,
     CardPack,
     Classroom,
     Enrollment,
@@ -444,6 +447,8 @@ def special_event_detail(request, event_id):
 
     if event.game_type == "crystal_rush":
         return redirect("crystal_game_lobby", event_id=event.pk)
+    if event.game_type == "kahoot_live":
+        return redirect("kahoot_lobby", event_id=event.pk)
 
     context = {"event": event, "is_teacher": teacher_view}
     if teacher_view:
@@ -643,6 +648,131 @@ def crystal_game_start(request, event_id):
     else:
         messages.error(request, "Precisa haver pelo menos dois alunos no lobby para iniciar.")
     return redirect("crystal_game_lobby", event_id=event.pk)
+
+
+def _kahoot_access(request, event):
+    teacher = event.teacher_id == request.user.pk and (
+        request.user.is_staff or has_role(request.user, Profile.Role.TEACHER)
+    )
+    student = has_role(request.user, Profile.Role.STUDENT) and event.is_active and event.teacher.classrooms.filter(
+        is_active=True, enrollments__student=request.user
+    ).exists()
+    if not teacher and not student:
+        raise PermissionDenied
+    return teacher, student
+
+
+def _kahoot_available_cards(student):
+    return CardInstance.objects.filter(
+        owner=student, is_sold=False, definition__rarity=CardDefinition.Rarity.B
+    ).exclude(offers_made__status=TradingOffer.Status.PENDING).exclude(
+        offers_requested__status=TradingOffer.Status.PENDING
+    ).select_related("definition").distinct()
+
+
+@login_required
+def kahoot_lobby(request, event_id):
+    event = get_object_or_404(SpecialEvent.objects.select_related("teacher"), pk=event_id, game_type="kahoot_live")
+    teacher, student = _kahoot_access(request, event)
+    game, _ = KahootGame.objects.get_or_create(event=event)
+    player = game.players.filter(student=request.user).select_related("student").first() if student else None
+    cards = _kahoot_available_cards(request.user) if student and player is None and game.status == KahootGame.Status.LOBBY else []
+    return render(request, "plataforma/kahoot.html", {
+        "event": event, "game": game, "is_teacher": teacher, "player": player,
+        "cards": cards, "questions": event.kahoot_questions.all(),
+        "players": game.players.select_related("student").order_by("-score", "student__username"),
+    })
+
+
+@student_required
+@require_POST
+def kahoot_join(request, event_id):
+    event = get_object_or_404(SpecialEvent, pk=event_id, game_type="kahoot_live", is_active=True)
+    _kahoot_access(request, event)
+    game, _ = KahootGame.objects.get_or_create(event=event)
+    if game.status != KahootGame.Status.LOBBY or game.players.filter(student=request.user).exists():
+        return redirect("kahoot_lobby", event_id=event.pk)
+    try:
+        with transaction.atomic():
+            game = KahootGame.objects.select_for_update().get(pk=game.pk)
+            if game.status != KahootGame.Status.LOBBY:
+                raise ValueError
+            card = _kahoot_available_cards(request.user).select_for_update().get(pk=request.POST.get("card"))
+            card.is_sold = True
+            card.save(update_fields=("is_sold",))
+            KahootPlayer.objects.create(game=game, student=request.user, card=card)
+    except (IntegrityError, CardInstance.DoesNotExist, ValueError):
+        messages.error(request, "Não foi possível entrar com essa carta B.")
+    return redirect("kahoot_lobby", event_id=event.pk)
+
+
+@teacher_required
+@require_POST
+def kahoot_add_question(request, event_id):
+    event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user, game_type="kahoot_live", is_active=True)
+    game, _ = KahootGame.objects.get_or_create(event=event)
+    prompt = request.POST.get("prompt", "").strip()
+    choices = [request.POST.get(f"choice_{index}", "").strip() for index in range(4)]
+    try:
+        correct_index = int(request.POST.get("correct", ""))
+    except ValueError:
+        correct_index = -1
+    if game.status != KahootGame.Status.LOBBY or not prompt or any(not choice for choice in choices) or correct_index not in range(4):
+        messages.error(request, "Preencha a pergunta, as quatro opções e a resposta correta.")
+    else:
+        KahootQuestion.objects.create(event=event, prompt=prompt, choices=choices,
+                                      correct_index=correct_index, order=event.kahoot_questions.count())
+        messages.success(request, "Pergunta adicionada ao quiz.")
+    return redirect("kahoot_lobby", event_id=event.pk)
+
+
+@teacher_required
+@require_POST
+def kahoot_start(request, event_id):
+    event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user, game_type="kahoot_live", is_active=True)
+    game, _ = KahootGame.objects.get_or_create(event=event)
+    if not event.kahoot_questions.exists() or not game.players.exists() or game.status != KahootGame.Status.LOBBY:
+        messages.error(request, "Adicione perguntas e aguarde os alunos entrarem antes de iniciar.")
+        return redirect("kahoot_lobby", event_id=event.pk)
+    from datetime import timedelta
+    from django.utils import timezone
+    with transaction.atomic():
+        game = KahootGame.objects.select_for_update().get(pk=game.pk)
+        if game.status == KahootGame.Status.LOBBY:
+            game.status = KahootGame.Status.PLAYING
+            game.current_question = 0
+            game.question_started_at = timezone.now() + timedelta(seconds=5)
+            game.save(update_fields=("status", "current_question", "question_started_at"))
+            KahootPlayer.objects.filter(game=game).update(last_answer=None, score=0)
+    return redirect("kahoot_lobby", event_id=event.pk)
+
+
+@teacher_required
+@require_POST
+def kahoot_next(request, event_id):
+    from datetime import timedelta
+    from django.utils import timezone
+    event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user, game_type="kahoot_live")
+    with transaction.atomic():
+        game = get_object_or_404(KahootGame.objects.select_for_update(), event=event)
+        if game.status == KahootGame.Status.PLAYING:
+            if game.question_started_at and timezone.now() < game.question_started_at:
+                messages.info(request, "Aguarde a contagem regressiva terminar.")
+            elif game.current_question + 1 < event.kahoot_questions.count():
+                game.current_question += 1
+                game.question_started_at = timezone.now() + timedelta(seconds=3)
+                game.save(update_fields=("current_question", "question_started_at"))
+                KahootPlayer.objects.filter(game=game).update(last_answer=None)
+            else:
+                game.status = KahootGame.Status.FINISHED
+                game.save(update_fields=("status",))
+                winner = game.players.select_related("student__profile").order_by("-score", "student__username").first()
+                if winner:
+                    profile = winner.student.profile
+                    profile.points += event.max_points
+                    profile.total_points += event.max_points
+                    profile.save(update_fields=("points", "total_points"))
+    return redirect("kahoot_lobby", event_id=event.pk)
 
 
 @student_required

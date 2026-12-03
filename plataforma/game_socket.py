@@ -13,7 +13,7 @@ from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_K
 from django.db import transaction
 from django.utils import timezone
 
-from .models import CrystalGame, CrystalGamePlayer, Profile
+from .models import CrystalGame, CrystalGamePlayer, KahootGame, KahootPlayer, Profile
 
 sio = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins=[])
 last_actions = {}
@@ -54,28 +54,37 @@ def _session_user(cookie_header):
 
 
 @sync_to_async
-def _authorize(cookie, game_id):
+def _authorize(cookie, game_id, game_type="crystal_rush"):
     user = _session_user(cookie)
     if not user:
         return None
-    game = CrystalGame.objects.select_related("event").filter(pk=game_id, event__is_active=True).first()
+    if game_type == "crystal_rush":
+        game = CrystalGame.objects.select_related("event").filter(pk=game_id, event__is_active=True).first()
+        lobby_status = CrystalGame.Status.LOBBY
+        player = CrystalGamePlayer.objects.filter(game=game, student=user, card__is_sold=True).exists() if game else False
+    elif game_type == "kahoot_live":
+        game = KahootGame.objects.select_related("event").filter(pk=game_id, event__is_active=True).first()
+        lobby_status = KahootGame.Status.LOBBY
+        player = KahootPlayer.objects.filter(game=game, student=user, card__is_sold=True).exists() if game else False
+    else:
+        return None
     if not game:
         return None
     role = Profile.objects.filter(user=user).values_list("role", flat=True).first()
     teacher = game.event.teacher_id == user.pk and (user.is_staff or role == Profile.Role.TEACHER)
-    player = CrystalGamePlayer.objects.filter(game=game, student=user, card__is_sold=True).exists()
     enrolled = role == Profile.Role.STUDENT and game.event.teacher.classrooms.filter(
         is_active=True, enrollments__student=user
     ).exists()
-    lobby_observer = enrolled and game.status == CrystalGame.Status.LOBBY
+    lobby_observer = enrolled and game.status == lobby_status
     if not teacher and not player and not lobby_observer:
         return None
     return {
         "user_id": user.pk,
         "game_id": game.pk,
+        "game_type": game_type,
         "teacher": teacher,
         "player": player,
-        "room": f"crystal-{game.pk}",
+        "room": f"{game_type}-{game.pk}",
     }
 
 
@@ -148,6 +157,60 @@ def _game_state(game_id):
 
 
 @sync_to_async
+def _kahoot_state(game_id):
+    game = KahootGame.objects.select_related("event").get(pk=game_id)
+    now = timezone.now()
+    remaining = 0
+    question = None
+    if game.status == KahootGame.Status.PLAYING and game.question_started_at:
+        remaining = max(0, math.ceil((game.question_started_at - now).total_seconds()))
+        if remaining == 0:
+            question = game.event.kahoot_questions.all()[game.current_question]
+        else:
+            question = {"prompt": f"Prepare-se! A pergunta começa em {remaining}...", "choices": []}
+    players = list(game.players.select_related("student").values(
+        "student_id", "student__username", "score", "last_answer"
+    ))
+    return {
+        "game_type": "kahoot_live", "status": game.status,
+        "current_question": game.current_question,
+        "question_count": game.event.kahoot_questions.count(),
+        "countdown_seconds": remaining,
+        "question": (question if isinstance(question, dict) else {"prompt": question.prompt, "choices": question.choices}) if question else None,
+        "players": players, "event_title": game.event.title, "event_points": game.event.max_points,
+    }
+
+
+async def _state_for(identity):
+    if identity["game_type"] == "kahoot_live":
+        return await _kahoot_state(identity["game_id"])
+    return await _game_state(identity["game_id"])
+
+
+@sync_to_async
+def _kahoot_answer(game_id, user_id, answer):
+    with transaction.atomic():
+        game = KahootGame.objects.select_for_update().select_related("event").get(pk=game_id)
+        if game.status != KahootGame.Status.PLAYING or not game.question_started_at or timezone.now() < game.question_started_at:
+            return False
+        try:
+            answer = int(answer)
+            question = game.event.kahoot_questions.all()[game.current_question]
+        except (TypeError, ValueError, IndexError):
+            return False
+        player = KahootPlayer.objects.select_for_update().filter(
+            game=game, student_id=user_id, card__is_sold=True
+        ).first()
+        if not player or player.last_answer is not None or answer not in range(4):
+            return False
+        player.last_answer = answer
+        if answer == question.correct_index:
+            player.score += 1000
+        player.save(update_fields=("last_answer", "score"))
+        return True
+
+
+@sync_to_async
 def _move(game_id, user_id, data):
     with transaction.atomic():
         game = CrystalGame.objects.select_for_update().select_related("event").get(pk=game_id)
@@ -205,12 +268,13 @@ async def connect(sid, environ, auth):
         game_id = int((auth or {}).get("game_id"))
     except (TypeError, ValueError):
         return False
-    identity = await _authorize(environ.get("HTTP_COOKIE"), game_id)
+    game_type = (auth or {}).get("game_type", "crystal_rush")
+    identity = await _authorize(environ.get("HTTP_COOKIE"), game_id, game_type)
     if not identity:
         return False
     await sio.save_session(sid, identity)
     await sio.enter_room(sid, identity["room"])
-    await sio.emit("state", await _game_state(game_id), to=sid)
+    await sio.emit("state", await _state_for(identity), to=sid)
 
 
 @sio.event
@@ -221,13 +285,13 @@ async def disconnect(sid, reason=None):
 @sio.event
 async def sync(sid):
     identity = await sio.get_session(sid)
-    await sio.emit("state", await _game_state(identity["game_id"]), to=sid)
+    await sio.emit("state", await _state_for(identity), to=sid)
 
 
 @sio.event
 async def move(sid, data):
     identity = await sio.get_session(sid)
-    if identity["teacher"] or not identity["player"] or not isinstance(data, dict):
+    if identity["game_type"] != "crystal_rush" or identity["teacher"] or not identity["player"] or not isinstance(data, dict):
         return
     now = time.monotonic()
     if now - last_actions.get(sid, 0) < 0.08:
@@ -235,3 +299,12 @@ async def move(sid, data):
     last_actions[sid] = now
     if await _move(identity["game_id"], identity["user_id"], data):
         await sio.emit("state", await _game_state(identity["game_id"]), room=identity["room"])
+
+
+@sio.event
+async def answer(sid, data):
+    identity = await sio.get_session(sid)
+    if identity["game_type"] != "kahoot_live" or identity["teacher"] or not identity["player"] or not isinstance(data, dict):
+        return
+    if await _kahoot_answer(identity["game_id"], identity["user_id"], data.get("choice")):
+        await sio.emit("state", await _kahoot_state(identity["game_id"]), room=identity["room"])

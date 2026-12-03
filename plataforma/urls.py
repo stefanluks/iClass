@@ -64,6 +64,11 @@ urlpatterns = [
     path("eventos/<int:event_id>/jogar/entrar/", views.crystal_game_join, name="crystal_game_join"),
     path("eventos/<int:event_id>/jogar/iniciar/", views.crystal_game_start, name="crystal_game_start"),
     path("eventos/<int:event_id>/jogar/tempo/", views.crystal_game_duration, name="crystal_game_duration"),
+    path("eventos/<int:event_id>/kahoot/", views.kahoot_lobby, name="kahoot_lobby"),
+    path("eventos/<int:event_id>/kahoot/entrar/", views.kahoot_join, name="kahoot_join"),
+    path("eventos/<int:event_id>/kahoot/perguntas/", views.kahoot_add_question, name="kahoot_add_question"),
+    path("eventos/<int:event_id>/kahoot/iniciar/", views.kahoot_start, name="kahoot_start"),
+    path("eventos/<int:event_id>/kahoot/proxima/", views.kahoot_next, name="kahoot_next"),
     path(
         "eventos/<int:event_id>/enviar/",
         views.submit_special_event,
