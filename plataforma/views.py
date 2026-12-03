@@ -766,11 +766,13 @@ def kahoot_next(request, event_id):
             else:
                 game.status = KahootGame.Status.FINISHED
                 game.save(update_fields=("status",))
-                winner = game.players.select_related("student__profile").order_by("-score", "student__username").first()
-                if winner:
-                    profile = winner.student.profile
-                    profile.points += event.max_points
-                    profile.total_points += event.max_points
+                from math import ceil
+                podium = game.players.select_related("student__profile").order_by("-score", "student__username")[:3]
+                awards = (event.max_points, max(1, ceil(event.max_points * 0.75)), max(1, ceil(event.max_points * 0.5)))
+                for player, awarded_points in zip(podium, awards):
+                    profile = player.student.profile
+                    profile.points += awarded_points
+                    profile.total_points += awarded_points
                     profile.save(update_fields=("points", "total_points"))
     return redirect("kahoot_lobby", event_id=event.pk)
 
