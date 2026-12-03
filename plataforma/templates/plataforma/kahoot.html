@@ -1,0 +1,72 @@
+{% extends "plataforma/base.html" %}
+{% load static %}
+{% block title %}Quiz ao vivo | {{ event.title }}{% endblock %}
+{% block content %}
+<main class="kahoot-page" id="kahoot-page">
+  <a class="back-link" href="{% url 'home' %}">&larr; Voltar ao início</a>
+  <header class="panel kahoot-header">
+    <div class="eyebrow">EVENTO · QUIZ AO VIVO · CARTA B</div>
+    <h1>{{ event.title }}</h1><p>{{ event.description }}</p>
+  </header>
+
+  {% if is_teacher %}
+    <section class="panel kahoot-teacher">
+      <h2>Configurar perguntas</h2>
+      {% if game.status == 'lobby' %}
+        <form method="post" action="{% url 'kahoot_add_question' event.pk %}" class="kahoot-question-form">
+          {% csrf_token %}
+          <label>Pergunta<textarea name="prompt" maxlength="500" required></textarea></label>
+          {% for i in "0123" %}<label>Opção {{ forloop.counter }}<input name="choice_{{ forloop.counter0 }}" required maxlength="160"></label>{% endfor %}
+          <label>Resposta correta<select name="correct"><option value="0">Opção 1</option><option value="1">Opção 2</option><option value="2">Opção 3</option><option value="3">Opção 4</option></select></label>
+          <button class="button button-quiet">Adicionar pergunta</button>
+        </form>
+      {% endif %}
+      <p>{{ questions|length }} pergunta(s) cadastrada(s).</p>
+      <ol>{% for q in questions %}<li>{{ q.prompt }}</li>{% endfor %}</ol>
+      {% if game.status == 'lobby' %}
+        <form method="post" action="{% url 'kahoot_start' event.pk %}">{% csrf_token %}<button class="button button-gold" {% if not questions %}disabled{% endif %}>Iniciar quiz</button></form>
+      {% elif game.status == 'playing' %}
+        <form method="post" action="{% url 'kahoot_next' event.pk %}">{% csrf_token %}<button class="button button-gold">Revelar resultado e próxima pergunta</button></form>
+      {% endif %}
+    </section>
+  {% elif player is None and game.status == 'lobby' %}
+    <section class="panel kahoot-join">
+      <h2>Escolha uma carta B para entrar</h2>
+      <div class="kahoot-cards">
+        {% for card in cards %}
+          <form method="post" action="{% url 'kahoot_join' event.pk %}">
+            {% csrf_token %}<input type="hidden" name="card" value="{{ card.pk }}">
+            <button class="crystal-card-choice" type="submit" aria-label="Escolher {{ card.definition.name }}">
+              <span class="crystal-card-art">
+                {% if card.definition.uploaded_image %}<img src="{{ card.definition.uploaded_image.url }}" alt="">
+                {% elif card.definition.image %}<img src="{% static card.definition.image %}" alt="">
+                {% else %}<span class="stake-fallback">{{ card.definition.name }}</span>{% endif %}
+              </span>
+              <strong>{{ card.definition.name }}</strong><span class="crystal-rarity">RARIDADE B</span>
+            </button>
+          </form>
+        {% empty %}<p>Você não possui cartas B disponíveis.</p>{% endfor %}
+      </div>
+    </section>
+  {% elif player is None and game.status != 'finished' %}
+    <section class="panel kahoot-join"><h2>Inscrições encerradas</h2><p>O quiz já começou.</p></section>
+  {% endif %}
+
+  <section class="kahoot-live-grid">
+    <article class="panel kahoot-stage">
+      <div id="kahoot-status" role="status">{% if game.status == 'lobby' %}Aguardando o professor iniciar...{% elif game.status == 'finished' %}Quiz encerrado{% else %}Pergunta ao vivo{% endif %}</div>
+      <h2 id="kahoot-prompt"></h2><div id="kahoot-choices"></div><div id="kahoot-controls"></div>
+    </article>
+    <aside class="panel kahoot-ranking"><h2>Placar</h2><div id="kahoot-players">
+      {% for p in players %}<p>{{ p.student.username }} <strong>{{ p.score }}</strong></p>{% empty %}<p>Aguardando alunos.</p>{% endfor %}
+    </div></aside>
+  </section>
+</main>
+<style>
+.kahoot-page{max-width:1080px;margin:auto}.kahoot-header,.kahoot-teacher,.kahoot-join,.kahoot-stage,.kahoot-ranking{padding:1.2rem;margin:1rem 0}.kahoot-header h1{margin:.3rem 0}.kahoot-question-form{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}.kahoot-question-form label{display:grid;gap:.3rem;font-weight:700}.kahoot-question-form label:first-child{grid-column:1/-1}.kahoot-question-form textarea{min-height:80px}.kahoot-question-form button{justify-self:start}.kahoot-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:1rem}.kahoot-cards form{margin:0}.crystal-card-choice{display:grid;justify-items:center;gap:.6rem;width:100%;height:100%;padding:.9rem;border:1px solid #d2dce7;border-radius:16px;background:linear-gradient(155deg,#fff,#e9f0f7);color:#1b2d42;cursor:pointer;text-align:center;box-shadow:0 5px 14px #1b2d4217;transition:transform .18s,box-shadow .18s,border-color .18s}.crystal-card-choice:hover,.crystal-card-choice:focus-visible{transform:translateY(-4px);border-color:#f6bf55;box-shadow:0 12px 24px #1b2d4226;outline:3px solid #f6bf5570}.crystal-card-art{display:grid;place-items:center;width:130px;height:170px;overflow:hidden;border-radius:10px;background:#243b56}.crystal-card-art img{width:100%;height:100%;object-fit:cover}.crystal-rarity{font-size:.72rem;font-weight:800;letter-spacing:.08em;color:#65788c}.stake-fallback{display:grid;place-items:center;width:100%;height:100%;box-sizing:border-box;padding:.5rem;background:#243b56;color:white;text-align:center}.kahoot-live-grid{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:1rem}.kahoot-live-grid .panel{margin:0}.kahoot-stage{min-height:340px}.kahoot-stage #kahoot-status{text-align:center;font-weight:800;color:#536b82}.kahoot-stage h2{text-align:center}.kahoot-stage #kahoot-choices{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}.kahoot-answer{min-height:75px;padding:1rem;border:0;border-radius:12px;color:white;font-size:1.05rem;font-weight:800;cursor:pointer;background:#e45656}.kahoot-answer:nth-child(2){background:#3478d4}.kahoot-answer:nth-child(3){background:#e0a526}.kahoot-answer:nth-child(4){background:#40a477}.kahoot-answer:disabled{opacity:.55;cursor:default}.kahoot-ranking p{display:flex;justify-content:space-between;padding:.5rem;border-radius:7px;background:#edf3f8}.kahoot-ranking p:first-child{font-weight:900}.kahoot-winner{position:fixed;inset:0;z-index:3000;display:grid;place-content:center;justify-items:center;gap:1rem;background:#111d2a;color:#fff;font-size:1.5rem}.kahoot-winner strong{font-size:2rem}@media(max-width:700px){.kahoot-live-grid{grid-template-columns:1fr}.kahoot-question-form{grid-template-columns:1fr}.kahoot-question-form label:first-child{grid-column:auto}.kahoot-stage #kahoot-choices{grid-template-columns:1fr}}
+</style>
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js" crossorigin="anonymous"></script>
+<script>
+(()=>{const isTeacher={{ is_teacher|yesno:"true,false" }},myId={{ request.user.pk }},socket=window.io?.({auth:{game_id:{{ game.pk }},game_type:'kahoot_live'}}),status=document.getElementById('kahoot-status'),prompt=document.getElementById('kahoot-prompt'),choices=document.getElementById('kahoot-choices'),players=document.getElementById('kahoot-players'),controls=document.getElementById('kahoot-controls');function esc(x){const n=document.createElement('span');n.textContent=x;return n.innerHTML}socket?.on('state',s=>{status.textContent=s.status==='lobby'?'Aguardando o professor iniciar...':s.status==='finished'?'Quiz encerrado':'Pergunta '+(s.current_question+1)+' de '+s.question_count;prompt.textContent=s.question?.prompt||'';choices.replaceChildren();if(s.question){s.question.choices.forEach((choice,index)=>{const player=s.players.find(p=>p.student_id===myId);const button=document.createElement('button');button.className='kahoot-answer';button.textContent=choice;button.disabled=isTeacher||s.status!=='playing'||player?.last_answer!==null&&player?.last_answer!==undefined;button.onclick=()=>socket.emit('answer',{choice:index});choices.append(button)})}players.innerHTML=s.players.slice().sort((a,b)=>b.score-a.score||a.student__username.localeCompare(b.student__username)).map(p=>`<p>${esc(p.student__username)} <strong>${p.score}</strong></p>`).join('')||'<p>Aguardando alunos.</p>';if(s.status==='finished'){const winner=s.players.slice().sort((a,b)=>b.score-a.score)[0];controls.innerHTML=`<div class="kahoot-winner"><span>Vencedor do quiz</span><strong>${esc(winner?.student__username||'Sem vencedor')}</strong><span>${winner?.score||0} pontos · {{ event.max_points }} pontos do evento</span><a class="button button-gold" href="{% url 'home' %}">Voltar ao início</a></div>`}});setInterval(()=>socket?.emit('sync'),900)})();
+</script>
+{% endblock %}
