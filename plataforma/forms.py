@@ -168,6 +168,16 @@ class SpecialEventForm(forms.ModelForm):
         required=False,
     )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["game_type"].choices = (
+            ("", "Evento de entrega"),
+            ("crystal_rush", "Minigame: Caça aos cristais"),
+            ("board_party", "Minigame: Placa Party (carta A)"),
+            ("kahoot_live", "Quiz ao vivo (carta B)"),
+            ("pico_park", "Minigame cooperativo: Pico Park (carta A)"),
+        )
+
     class Meta:
         model = SpecialEvent
         fields = ("title", "description", "max_points", "game_type")

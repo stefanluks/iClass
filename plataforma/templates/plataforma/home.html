@@ -62,7 +62,7 @@
           <div class="classroom-card-content">
             <p class="classroom-description">{{ event.description|default:"Sem descrição." }}</p>
             <div class="classroom-card-actions">
-              <a class="button button-small button-gold" href="{% url 'special_event_detail' event.pk %}">{% if event.game_type == 'crystal_rush' %}Abrir lobby{% else %}Ver entregas{% endif %}</a>
+              <a class="button button-small button-gold" href="{% url 'special_event_detail' event.pk %}">{% if event.game_type == 'crystal_rush' %}Abrir lobby{% elif event.game_type == 'board_party' %}Jogar Placa Party{% elif event.game_type == 'kahoot_live' %}Entrar no quiz{% elif event.game_type == 'pico_park' %}Jogar Pico Park{% else %}Ver entregas{% endif %}</a>
             </div>
           </div>
         </article>
@@ -160,7 +160,7 @@
               <div class="classroom-card-content">
                 <p class="classroom-description">{{ event.description|default:"Confira as instruções do evento." }}</p>
                 <div class="classroom-card-actions">
-                  <a class="button button-small button-gold" href="{% url 'special_event_detail' event.pk %}">{% if event.game_type == 'crystal_rush' %}Jogar Caça aos cristais{% else %}Enviar entrega{% endif %}</a>
+                  <a class="button button-small button-gold" href="{% url 'special_event_detail' event.pk %}">{% if event.game_type == 'crystal_rush' %}Jogar Caça aos cristais{% elif event.game_type == 'board_party' %}Jogar Placa Party{% elif event.game_type == 'kahoot_live' %}Entrar no quiz{% elif event.game_type == 'pico_park' %}Jogar Pico Park{% else %}Enviar entrega{% endif %}</a>
                 </div>
               </div>
             </article>

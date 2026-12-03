@@ -134,7 +134,7 @@ class SpecialEvent(models.Model):
     title = models.CharField(max_length=160)
     description = models.TextField()
     max_points = models.PositiveIntegerField(default=10)
-    game_type = models.CharField(max_length=20, blank=True, default="")
+    game_type = models.CharField(max_length=24, blank=True, default="")
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -143,6 +143,108 @@ class SpecialEvent(models.Model):
 
     def __str__(self):
         return self.title
+
+
+class BoardPartyGame(models.Model):
+    class Status(models.TextChoices):
+        LOBBY = "lobby", "Lobby"
+        PLAYING = "playing", "Em andamento"
+        FINISHED = "finished", "Finalizada"
+
+    event = models.OneToOneField(SpecialEvent, on_delete=models.CASCADE, related_name="board_party_game")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.LOBBY)
+    round_number = models.PositiveSmallIntegerField(default=0)
+    phase = models.CharField(max_length=16, default="lobby")
+    phase_ends_at = models.DateTimeField(null=True, blank=True)
+    state = models.JSONField(default=dict, blank=True)
+    winner_id = models.PositiveBigIntegerField(null=True, blank=True)
+
+
+class BoardPartyPlayer(models.Model):
+    game = models.ForeignKey(BoardPartyGame, on_delete=models.CASCADE, related_name="players")
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    card = models.OneToOneField("CardInstance", on_delete=models.PROTECT)
+    color = models.CharField(max_length=7)
+    border_color = models.CharField(max_length=7, default="#17283c")
+    position = models.PositiveSmallIntegerField(default=0)
+    score = models.PositiveIntegerField(default=0)
+    dice = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("game", "student"), name="unique_board_party_player")]
+
+
+class KahootGame(models.Model):
+    class Status(models.TextChoices):
+        LOBBY = "lobby", "Lobby"
+        PLAYING = "playing", "Em andamento"
+        FINISHED = "finished", "Finalizado"
+
+    event = models.OneToOneField(SpecialEvent, on_delete=models.CASCADE, related_name="kahoot_game")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.LOBBY)
+    current_question = models.PositiveSmallIntegerField(default=0)
+
+
+class KahootQuestion(models.Model):
+    event = models.ForeignKey(SpecialEvent, on_delete=models.CASCADE, related_name="kahoot_questions")
+    prompt = models.CharField(max_length=500)
+    choices = models.JSONField(default=list)
+    correct_index = models.PositiveSmallIntegerField(default=0)
+    order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "pk"]
+
+
+class KahootPlayer(models.Model):
+    game = models.ForeignKey(KahootGame, on_delete=models.CASCADE, related_name="players")
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    card = models.OneToOneField("CardInstance", on_delete=models.PROTECT)
+    score = models.PositiveIntegerField(default=0)
+    last_answer = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("game", "student"), name="unique_kahoot_player")]
+
+
+class PicoParkGame(models.Model):
+    class Status(models.TextChoices):
+        LOBBY = "lobby", "Lobby"
+        PLAYING = "playing", "Em andamento"
+        FINISHED = "finished", "Finalizado"
+
+    event = models.OneToOneField(SpecialEvent, on_delete=models.CASCADE, related_name="pico_park_game")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.LOBBY)
+    started_at = models.DateTimeField(null=True, blank=True)
+
+
+class PicoParkGroup(models.Model):
+    class Status(models.TextChoices):
+        PLAYING = "playing", "Em andamento"
+        WON = "won", "Concluído"
+        LOST = "lost", "Sem tentativas"
+
+    game = models.ForeignKey(PicoParkGame, on_delete=models.CASCADE, related_name="groups")
+    number = models.PositiveSmallIntegerField()
+    phase = models.PositiveSmallIntegerField(default=1)
+    attempts_used = models.PositiveSmallIntegerField(default=0)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PLAYING)
+    state = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("game", "number"), name="unique_pico_park_group_number")]
+
+
+class PicoParkPlayer(models.Model):
+    game = models.ForeignKey(PicoParkGame, on_delete=models.CASCADE, related_name="players")
+    group = models.ForeignKey(PicoParkGroup, on_delete=models.SET_NULL, related_name="players", null=True, blank=True)
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    card = models.OneToOneField("CardInstance", on_delete=models.PROTECT)
+    color = models.CharField(max_length=7)
+    border_color = models.CharField(max_length=7, default="#17283c")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("game", "student"), name="unique_pico_park_player")]
 
 
 class CrystalGame(models.Model):

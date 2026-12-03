@@ -13,12 +13,67 @@ from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_K
 from django.db import transaction
 from django.utils import timezone
 
-from .models import CrystalGame, CrystalGamePlayer, Profile
+from .models import (
+    BoardPartyGame, BoardPartyPlayer, CrystalGame, CrystalGamePlayer,
+    KahootGame, KahootPlayer, KahootQuestion, Profile, SpecialEvent,
+    PicoParkGame, PicoParkGroup, PicoParkPlayer,
+)
 
 sio = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins=[])
 last_actions = {}
 CRYSTAL_SPAWN_INTERVAL = timedelta(seconds=1)
 MAX_CRYSTALS_ON_MAP = 100
+
+
+def _pico_initial_state(phase, player_ids):
+    width = 1200 if phase == 5 else 1000
+    starts = {}
+    for index, user_id in enumerate(player_ids):
+        if phase == 2:
+            x = 560 + (index % 5) * 34
+        else:
+            x = 42 + (index % 5) * 36
+        starts[str(user_id)] = {"x": x, "y": 490, "vy": 0, "grounded": True, "input": {}}
+    platforms = []
+    if phase in (1, 3):
+        platforms.extend(([0, 520, 330, 80], [670, 520, width - 670, 80]))
+        pit = [330, 670]
+        button = {"x": 278, "y": 512, "w": 26, "h": 8}
+    elif phase == 5:
+        platforms.extend(([0, 520, 300, 80], [500, 520, width - 500, 80]))
+        pit = [300, 500]
+        button = {"x": 248, "y": 512, "w": 26, "h": 8}
+    else:
+        platforms.append([0, 520, width, 80])
+        pit, button = None, None
+    if phase in (1, 3, 5):
+        if phase == 1:
+            key = {"x": 820, "y": 340, "w": 24, "h": 28}
+        elif phase == 3:
+            key = {"x": 850, "y": 340, "w": 24, "h": 28}
+        else:
+            key = {"x": 1030, "y": 330, "w": 24, "h": 28}
+    elif phase == 2:
+        key = {"x": 95, "y": 475, "w": 24, "h": 28}
+    elif phase == 4:
+        key = {"x": 700, "y": 475, "w": 24, "h": 28}
+    else:
+        key = {"x": 850, "y": 475, "w": 24, "h": 28}
+    box = None
+    if phase in (2, 3, 5):
+        bx = 450 if phase == 2 else 560 if phase == 3 else 700
+        box = {"x": bx, "y": 420, "w": 110, "h": 100}
+    trap = None
+    if phase in (4, 5):
+        tx = 480 if phase == 4 else 900
+        trap = {"x": tx, "y": 486, "w": 76, "h": 34, "text": "NÃO PISE"}
+    return {
+        "width": width, "height": 600, "players": starts, "platforms": platforms,
+        "pit": pit, "button": button, "bridge": False, "key": key, "has_key": False,
+        "key_holder_id": None, "door_open": False,
+        "door": {"x": width - 180, "y": 440, "w": 170, "h": 80},
+        "box": box, "box_push_count": 0, "box_push_required": len(player_ids), "trap": trap,
+    }
 
 
 def _random_crystal():
@@ -54,28 +109,56 @@ def _session_user(cookie_header):
 
 
 @sync_to_async
-def _authorize(cookie, game_id):
+def _authorize(cookie, game_id, game_type="crystal_rush"):
     user = _session_user(cookie)
     if not user:
         return None
-    game = CrystalGame.objects.select_related("event").filter(pk=game_id, event__is_active=True).first()
-    if not game:
+    game = None
+    if game_type == "crystal_rush":
+        game = CrystalGame.objects.select_related("event").filter(pk=game_id, event__is_active=True).first()
+        if not game:
+            return None
+        event = game.event
+        player = CrystalGamePlayer.objects.filter(game=game, student=user, card__is_sold=True).exists()
+        game_status = game.status
+    elif game_type == "board_party":
+        game = BoardPartyGame.objects.select_related("event").filter(pk=game_id, event__is_active=True).first()
+        if not game:
+            return None
+        event = game.event
+        player = BoardPartyPlayer.objects.filter(game=game, student=user, card__is_sold=True).exists()
+        game_status = game.status
+    elif game_type == "kahoot_live":
+        game = KahootGame.objects.select_related("event").filter(pk=game_id, event__is_active=True).first()
+        if not game:
+            return None
+        event = game.event
+        player = KahootPlayer.objects.filter(game=game, student=user, card__is_sold=True).exists()
+        game_status = game.status
+    elif game_type == "pico_park":
+        game = PicoParkGame.objects.select_related("event").filter(pk=game_id, event__is_active=True).first()
+        if not game:
+            return None
+        event = game.event
+        player = PicoParkPlayer.objects.filter(game=game, student=user, card__is_sold=True).exists()
+        game_status = game.status
+    else:
         return None
     role = Profile.objects.filter(user=user).values_list("role", flat=True).first()
-    teacher = game.event.teacher_id == user.pk and (user.is_staff or role == Profile.Role.TEACHER)
-    player = CrystalGamePlayer.objects.filter(game=game, student=user, card__is_sold=True).exists()
-    enrolled = role == Profile.Role.STUDENT and game.event.teacher.classrooms.filter(
+    teacher = event.teacher_id == user.pk and (user.is_staff or role == Profile.Role.TEACHER)
+    enrolled = role == Profile.Role.STUDENT and event.teacher.classrooms.filter(
         is_active=True, enrollments__student=user
     ).exists()
-    lobby_observer = enrolled and game.status == CrystalGame.Status.LOBBY
+    lobby_observer = enrolled and game_status == "lobby"
     if not teacher and not player and not lobby_observer:
         return None
     return {
         "user_id": user.pk,
         "game_id": game.pk,
+        "game_type": game_type,
         "teacher": teacher,
         "player": player,
-        "room": f"crystal-{game.pk}",
+        "room": f"{game_type}-{game.pk}",
     }
 
 
@@ -205,12 +288,13 @@ async def connect(sid, environ, auth):
         game_id = int((auth or {}).get("game_id"))
     except (TypeError, ValueError):
         return False
-    identity = await _authorize(environ.get("HTTP_COOKIE"), game_id)
+    game_type = (auth or {}).get("game_type", "crystal_rush")
+    identity = await _authorize(environ.get("HTTP_COOKIE"), game_id, game_type)
     if not identity:
         return False
     await sio.save_session(sid, identity)
     await sio.enter_room(sid, identity["room"])
-    await sio.emit("state", await _game_state(game_id), to=sid)
+    await sio.emit("state", await _state_for(identity), to=sid)
 
 
 @sio.event
@@ -221,7 +305,7 @@ async def disconnect(sid, reason=None):
 @sio.event
 async def sync(sid):
     identity = await sio.get_session(sid)
-    await sio.emit("state", await _game_state(identity["game_id"]), to=sid)
+    await sio.emit("state", await _state_for(identity), to=sid)
 
 
 @sio.event
@@ -235,3 +319,408 @@ async def move(sid, data):
     last_actions[sid] = now
     if await _move(identity["game_id"], identity["user_id"], data):
         await sio.emit("state", await _game_state(identity["game_id"]), room=identity["room"])
+
+
+@sync_to_async
+def _board_state(game_id):
+    with transaction.atomic():
+        game = BoardPartyGame.objects.select_for_update().select_related("event").get(pk=game_id)
+        now = timezone.now()
+        if game.status == BoardPartyGame.Status.PLAYING and game.phase == "minigame" and game.phase_ends_at and game.phase_ends_at <= now:
+            actions = game.state.get("actions", {})
+            if game.state.get("minigame") == "boss":
+                alive = set(game.state.get("alive", []))
+                survivors = list(game.players.filter(student_id__in=alive))
+                winner = survivors[0] if len(survivors) == 1 else None
+            else:
+                winner_id = max(actions, key=actions.get) if actions and max(actions.values()) > 0 else None
+                winner = game.players.filter(student_id=winner_id).first() if winner_id else None
+            if winner:
+                winner.score += 3
+                winner.save(update_fields=("score",))
+            if game.round_number >= 8:
+                game.status = BoardPartyGame.Status.FINISHED
+                final_winner = game.players.order_by("-score", "student__username").first()
+                game.winner_id = final_winner.student_id if final_winner else None
+                if final_winner:
+                    profile = final_winner.student.profile
+                    profile.points += game.event.max_points
+                    profile.total_points += game.event.max_points
+                    profile.save(update_fields=("points", "total_points"))
+            else:
+                game.round_number += 1
+                game.phase = "roll"
+                for player in game.players.all():
+                    player.dice = None
+                    player.save(update_fields=("dice",))
+            game.state["actions"] = {}
+            game.phase_ends_at = None
+            game.save(update_fields=("status", "winner_id", "round_number", "phase", "state", "phase_ends_at"))
+        elif game.status == BoardPartyGame.Status.PLAYING and game.phase == "minigame" and game.state.get("minigame") == "boss":
+            alive = game.state.get("alive", [])
+            positions = game.state.get("positions", {})
+            boss = game.state.setdefault("boss", {"x": 0.5, "y": 0.5})
+            targets = [positions.get(str(user_id)) for user_id in alive]
+            targets = [point for point in targets if point]
+            if targets:
+                target = min(targets, key=lambda p: math.hypot(p["x"] - boss["x"], p["y"] - boss["y"]))
+                dx, dy = target["x"] - boss["x"], target["y"] - boss["y"]
+                distance = math.hypot(dx, dy) or 1
+                boss["x"] = max(0.03, min(0.97, boss["x"] + dx / distance * 0.008))
+                boss["y"] = max(0.03, min(0.97, boss["y"] + dy / distance * 0.008))
+                for user_id in list(alive):
+                    point = positions.get(str(user_id))
+                    if point and math.hypot(point["x"] - boss["x"], point["y"] - boss["y"]) < 0.035:
+                        alive.remove(user_id)
+                game.save(update_fields=("state",))
+        players = list(game.players.select_related("student").values(
+            "student_id", "student__username", "color", "border_color", "position", "score", "dice"
+        ))
+        turn_player_id = game.players.filter(dice__isnull=True).order_by("pk").values_list("student_id", flat=True).first()
+        event_title, event_points = game.event.title, game.event.max_points
+    return {"game_type": "board_party", "status": game.status, "phase": game.phase,
+            "round": game.round_number, "players": players, "turn_player_id": turn_player_id, "state": game.state,
+            "phase_ends_at": game.phase_ends_at.isoformat() if game.phase_ends_at else None,
+            "winner_id": game.winner_id, "event_title": event_title, "event_points": event_points}
+
+
+@sync_to_async
+def _kahoot_state(game_id):
+    game = KahootGame.objects.select_related("event").get(pk=game_id)
+    question = game.event.kahoot_questions.all()[game.current_question] if game.status == KahootGame.Status.PLAYING and game.current_question >= 0 and game.current_question < game.event.kahoot_questions.count() else None
+    players = list(game.players.select_related("student").values("student_id", "student__username", "score", "last_answer"))
+    return {"game_type": "kahoot_live", "status": game.status, "current_question": game.current_question,
+            "question_count": game.event.kahoot_questions.count(),
+            "question": ({"prompt": question.prompt, "choices": question.choices} if question else None),
+            "players": players, "event_title": game.event.title, "event_points": game.event.max_points}
+
+
+@sync_to_async
+def _pico_state(game_id):
+    game = PicoParkGame.objects.select_related("event").get(pk=game_id)
+    lobby_players = list(game.players.select_related("student").values(
+        "student_id", "student__username", "color", "border_color"
+    ))
+    groups = []
+    for group in game.groups.prefetch_related("players__student").order_by("number"):
+        member_data = []
+        for member in group.players.all():
+            position = group.state.get("players", {}).get(str(member.student_id), {})
+            member_data.append({
+                "student_id": member.student_id,
+                "username": member.student.username,
+                "color": member.color,
+                "border_color": member.border_color,
+                "x": position.get("x", 0),
+                "y": position.get("y", 0),
+            })
+        groups.append({
+            "id": group.pk, "number": group.number, "phase": group.phase,
+            "attempts_left": max(0, 5 - group.attempts_used), "status": group.status,
+            "state": group.state, "players": member_data,
+        })
+    return {"game_type": "pico_park", "status": game.status, "groups": groups, "players": lobby_players,
+            "event_title": game.event.title, "event_points": game.event.max_points}
+
+
+async def _state_for(identity):
+    if identity["game_type"] == "crystal_rush":
+        return await _game_state(identity["game_id"])
+    if identity["game_type"] == "board_party":
+        return await _board_state(identity["game_id"])
+    if identity["game_type"] == "pico_park":
+        return await _pico_state(identity["game_id"])
+    return await _kahoot_state(identity["game_id"])
+
+
+@sync_to_async
+def _board_roll(game_id, user_id):
+    with transaction.atomic():
+        game = BoardPartyGame.objects.select_for_update().get(pk=game_id)
+        if game.status != BoardPartyGame.Status.PLAYING or game.phase != "roll":
+            return False
+        player = BoardPartyPlayer.objects.select_for_update().filter(game=game, student_id=user_id, card__is_sold=True).first()
+        if not player or player.dice is not None:
+            return False
+        turn_player_id = game.players.filter(dice__isnull=True).order_by("pk").values_list("student_id", flat=True).first()
+        if turn_player_id != user_id:
+            return False
+        roll = random.randint(1, 6)
+        player.dice = roll
+        player.position = (player.position + roll) % 28
+        player.save(update_fields=("dice", "position"))
+        space = game.state.get("spaces", [])[player.position]
+        if space["kind"] == "bonus":
+            player.score += 1
+        elif space["kind"] == "penalty":
+            player.score = max(0, player.score - 1)
+        player.save(update_fields=("score",))
+        if not game.players.filter(dice__isnull=True).exists():
+            mini = random.choice(("crystals", "click", "boss"))
+            game.phase = "minigame"
+            game.phase_ends_at = timezone.now() + timedelta(seconds=20)
+            ids = list(game.players.values_list("student_id", flat=True))
+            game.state.update({
+                "minigame": mini, "actions": {}, "alive": ids,
+                "positions": {str(uid): {"x": random.uniform(0.08, 0.92), "y": random.uniform(0.08, 0.92)} for uid in ids},
+                "crystals": [{"x": random.uniform(0.08, 0.92), "y": random.uniform(0.08, 0.92)} for _ in range(18)],
+                "boss": {"x": random.uniform(0.2, 0.8), "y": random.uniform(0.2, 0.8)},
+            })
+            game.save(update_fields=("phase", "phase_ends_at", "state"))
+        return True
+
+
+@sync_to_async
+def _board_action(game_id, user_id, data):
+    with transaction.atomic():
+        game = BoardPartyGame.objects.select_for_update().get(pk=game_id)
+        now = timezone.now()
+        if game.status != BoardPartyGame.Status.PLAYING or game.phase != "minigame" or not game.phase_ends_at or game.phase_ends_at <= now:
+            return False
+        if not game.players.filter(student_id=user_id, card__is_sold=True).exists():
+            return False
+        mini = game.state.get("minigame")
+        actions = game.state.setdefault("actions", {})
+        if mini == "click":
+            actions[str(user_id)] = min(1000, actions.get(str(user_id), 0) + 1)
+        elif mini in ("crystals", "boss"):
+            alive = game.state.get("alive", [])
+            if user_id not in alive:
+                return False
+            positions = game.state.setdefault("positions", {})
+            point = positions.setdefault(str(user_id), {"x": 0.5, "y": 0.5})
+            try:
+                x, y = float(data.get("x")), float(data.get("y"))
+            except (TypeError, ValueError):
+                return False
+            if not math.isfinite(x) or not math.isfinite(y):
+                return False
+            dx, dy = x - point["x"], y - point["y"]
+            distance = math.hypot(dx, dy)
+            if distance > 0.035:
+                x, y = point["x"] + dx * 0.035 / distance, point["y"] + dy * 0.035 / distance
+            point["x"], point["y"] = max(0.02, min(0.98, x)), max(0.02, min(0.98, y))
+            if mini == "crystals":
+                crystals = game.state.setdefault("crystals", [])
+                remaining = []
+                for crystal in crystals:
+                    if math.hypot(crystal["x"] - point["x"], crystal["y"] - point["y"]) < 0.045:
+                        actions[str(user_id)] = actions.get(str(user_id), 0) + 1
+                        remaining.append({"x": random.uniform(0.05, 0.95), "y": random.uniform(0.05, 0.95)})
+                    else:
+                        remaining.append(crystal)
+                game.state["crystals"] = remaining
+        elif mini == "boss":
+            actions[str(user_id)] = actions.get(str(user_id), 0) + 1
+        game.save(update_fields=("state",))
+        return True
+
+
+@sync_to_async
+def _kahoot_answer(game_id, user_id, answer):
+    with transaction.atomic():
+        game = KahootGame.objects.select_for_update().select_related("event").get(pk=game_id)
+        if game.status != KahootGame.Status.PLAYING:
+            return False
+        player = KahootPlayer.objects.select_for_update().filter(game=game, student_id=user_id, card__is_sold=True).first()
+        question = game.event.kahoot_questions.all()[game.current_question]
+        try:
+            answer = int(answer)
+        except (TypeError, ValueError):
+            return False
+        if not player or player.last_answer is not None or answer not in range(4):
+            return False
+        player.last_answer = answer
+        if answer == question.correct_index:
+            player.score += 1000
+        player.save(update_fields=("last_answer", "score"))
+        return True
+
+
+def _pico_overlap(x, y, width, height, rect):
+    return x < rect["x"] + rect["w"] and x + width > rect["x"] and y < rect["y"] + rect["h"] and y + height > rect["y"]
+
+
+@sync_to_async
+def _pico_move(game_id, user_id, data):
+    player_width, player_height = 30, 30
+    with transaction.atomic():
+        game = PicoParkGame.objects.select_for_update().get(pk=game_id)
+        if game.status != PicoParkGame.Status.PLAYING:
+            return False
+        member = PicoParkPlayer.objects.select_for_update().filter(
+            game=game, student_id=user_id, card__is_sold=True, group__status=PicoParkGroup.Status.PLAYING
+        ).select_related("group").first()
+        if not member:
+            return False
+        group = PicoParkGroup.objects.select_for_update().get(pk=member.group_id)
+        state = group.state
+        player_states = state.get("players", {})
+        point = player_states.get(str(user_id))
+        if not point:
+            return False
+        raw_keys = data.get("keys", {}) if isinstance(data, dict) else {}
+        if not isinstance(raw_keys, dict):
+            raw_keys = {}
+        old_input = point.get("input", {})
+        keys = {key: bool(raw_keys.get(key)) for key in ("left", "right", "jump")}
+        point["input"] = keys
+        previous_x, previous_y = point["x"], point["y"]
+
+        box = state.get("box")
+        group_members = list(group.players.values_list("student_id", flat=True))
+        pushed_box = False
+        if box:
+            states = [player_states.get(str(uid), {}) for uid in group_members]
+            def at_box_side(p, side):
+                horizontal_gap = abs((p.get("x", 0) + player_width) - box["x"]) if side == "left" else abs(p.get("x", 0) - (box["x"] + box["w"]))
+                return horizontal_gap <= 9 and p.get("y", 0) + player_height > box["y"] and p.get("y", 0) < box["y"] + box["h"]
+            left_count = sum(p.get("input", {}).get("right") and at_box_side(p, "left") for p in states)
+            right_count = sum(p.get("input", {}).get("left") and at_box_side(p, "right") for p in states)
+            state["box_push_count"] = max(left_count, right_count)
+            state["box_push_required"] = len(states)
+            touching_left = left_count == len(states) and bool(states)
+            touching_right = right_count == len(states) and bool(states)
+            if touching_left:
+                box["x"] = min(state["width"] - box["w"], box["x"] + 1.5)
+                for p in states:
+                    p["x"] = min(state["width"] - player_width, p.get("x", 0) + 1.5)
+                pushed_box = True
+            elif touching_right:
+                box["x"] = max(180, box["x"] - 1.5)
+                for p in states:
+                    p["x"] = max(0, p.get("x", 0) - 1.5)
+                pushed_box = True
+
+        if pushed_box:
+            previous_x = point["x"]
+        direction = 0 if pushed_box else int(keys["right"]) - int(keys["left"])
+        next_x = max(0, min(state["width"] - player_width, previous_x + direction * 10))
+        if box and _pico_overlap(next_x, previous_y, player_width, player_height, box):
+            next_x = box["x"] - player_width if direction > 0 else box["x"] + box["w"]
+        jump_pressed = keys["jump"] and not old_input.get("jump") and point.get("grounded", False)
+        vy = -8 if jump_pressed else point.get("vy", 0)
+        if not jump_pressed:
+            vy = min(14, vy + 0.8)
+        next_y = previous_y + vy
+        grounded = False
+
+        platforms = list(state.get("platforms", []))
+        pit = state.get("pit")
+        if pit and state.get("bridge"):
+            platforms.append([pit[0], 520, pit[1] - pit[0], 80])
+        if box:
+            platforms.append([box["x"], box["y"], box["w"], box["h"]])
+        for other_id, other in player_states.items():
+            if other_id == str(user_id):
+                continue
+            if previous_y + player_height <= other.get("y", 0) + 5 and next_y + player_height >= other.get("y", 0) and next_x < other.get("x", 0) + player_width and next_x + player_width > other.get("x", 0):
+                platforms.append([other["x"], other["y"], player_width, player_height])
+        for px, py, pw, ph in platforms:
+            if next_x < px + pw and next_x + player_width > px and previous_y + player_height <= py + 5 and next_y + player_height >= py:
+                next_y = py - player_height
+                vy = 0
+                grounded = True
+        point.update({"x": next_x, "y": next_y, "vy": vy, "grounded": grounded, "input": keys})
+
+        failed = next_y > state["height"]
+        trap = state.get("trap")
+        if trap and any(_pico_overlap(p["x"], p["y"], player_width, player_height, trap) for p in player_states.values()):
+            failed = True
+        button = state.get("button")
+        state["bridge"] = bool(button and any(
+            _pico_overlap(p["x"], p["y"], player_width, player_height, button)
+            for p in player_states.values()
+        ))
+        key = state.get("key")
+        if key:
+            for holder_id, p in player_states.items():
+                if _pico_overlap(p["x"], p["y"], player_width, player_height, key):
+                    state["key_holder_id"] = int(holder_id)
+                    state["has_key"] = True
+                    state["key"] = None
+                    break
+        door = state.get("door")
+        key_holder = player_states.get(str(state.get("key_holder_id")))
+        if key_holder and door and _pico_overlap(key_holder["x"], key_holder["y"], player_width, player_height, door):
+            state["door_open"] = True
+        all_entered_door = bool(
+            state.get("door_open") and door and group_members
+            and all(_pico_overlap(player_states[str(uid)]["x"], player_states[str(uid)]["y"], player_width, player_height, door) for uid in group_members)
+        )
+        if all_entered_door and not failed:
+            if group.phase >= 5:
+                group.status = PicoParkGroup.Status.WON
+                group.state = state
+                group.save(update_fields=("status", "state"))
+                for winner in group.players.select_related("student__profile"):
+                    profile = winner.student.profile
+                    profile.points += game.event.max_points
+                    profile.total_points += game.event.max_points
+                    profile.save(update_fields=("points", "total_points"))
+            else:
+                group.phase += 1
+                group.attempts_used = 0
+                group.state = _pico_initial_state(group.phase, group_members)
+                group.save(update_fields=("phase", "attempts_used", "state"))
+        elif failed:
+            group.attempts_used += 1
+            if group.attempts_used >= 5:
+                group.status = PicoParkGroup.Status.LOST
+                group.save(update_fields=("status", "attempts_used"))
+            else:
+                group.state = _pico_initial_state(group.phase, group_members)
+                group.save(update_fields=("attempts_used", "state"))
+        else:
+            group.state = state
+            group.save(update_fields=("state",))
+        if not game.groups.filter(status=PicoParkGroup.Status.PLAYING).exists():
+            game.status = PicoParkGame.Status.FINISHED
+            game.save(update_fields=("status",))
+        return True
+
+
+@sio.event
+async def roll(sid):
+    identity = await sio.get_session(sid)
+    if identity["game_type"] != "board_party" or identity["teacher"] or not identity["player"]:
+        return
+    if await _board_roll(identity["game_id"], identity["user_id"]):
+        await sio.emit("state", await _board_state(identity["game_id"]), room=identity["room"])
+
+
+@sio.event
+async def board_action(sid, data):
+    identity = await sio.get_session(sid)
+    if identity["game_type"] != "board_party" or identity["teacher"] or not identity["player"]:
+        return
+    now = time.monotonic()
+    if now - last_actions.get(sid, 0) < 0.08:
+        return
+    last_actions[sid] = now
+    if await _board_action(identity["game_id"], identity["user_id"], data if isinstance(data, dict) else {}):
+        await sio.emit("state", await _board_state(identity["game_id"]), room=identity["room"])
+
+
+@sio.event
+async def answer(sid, data):
+    identity = await sio.get_session(sid)
+    if identity["game_type"] != "kahoot_live" or identity["teacher"] or not identity["player"]:
+        return
+    if not isinstance(data, dict):
+        return
+    if await _kahoot_answer(identity["game_id"], identity["user_id"], (data or {}).get("choice")):
+        await sio.emit("state", await _kahoot_state(identity["game_id"]), room=identity["room"])
+
+
+@sio.event
+async def pico_input(sid, data):
+    identity = await sio.get_session(sid)
+    if identity["game_type"] != "pico_park" or identity["teacher"] or not identity["player"] or not isinstance(data, dict):
+        return
+    now = time.monotonic()
+    if now - last_actions.get(sid, 0) < 0.04:
+        return
+    last_actions[sid] = now
+    if await _pico_move(identity["game_id"], identity["user_id"], data):
+        await sio.emit("state", await _pico_state(identity["game_id"]), room=identity["room"])
