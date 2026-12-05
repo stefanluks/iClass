@@ -1,0 +1,14 @@
+; Engine configuration file.
+; Open this project with Godot 4.x.
+
+config_version=5
+
+[application]
+
+config/name="iClass Battle Royale"
+run/main_scene="res://scenes/main.tscn"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

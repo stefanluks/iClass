@@ -5,7 +5,7 @@
 <main class="kahoot-page" id="kahoot-page">
   <a class="back-link" href="{% url 'home' %}">&larr; Voltar ao início</a>
   <header class="panel kahoot-header">
-    <div class="eyebrow">EVENTO · QUIZ AO VIVO · {% if event.kahoot_card_rarity %}CARTA {{ event.kahoot_card_rarity }}{% else %}SEM CARTA{% endif %}</div>
+    <div class="eyebrow">EVENTO · QUIZ AO VIVO · {% if event.entry_card_rarity %}CARTA {{ event.entry_card_rarity }}{% else %}SEM CARTA{% endif %} · {% if event.max_points %}{{ event.max_points }} PONTOS{% else %}SEM PONTOS{% endif %}</div>
     <h1>{{ event.title }}</h1><p>{{ event.description }}</p>
   </header>
 
@@ -31,7 +31,7 @@
     </section>
   {% elif player is None and game.status == 'lobby' %}
     <section class="panel kahoot-join">
-      <h2>{% if needs_card %}Escolha uma carta {{ event.kahoot_card_rarity }} para entrar{% else %}Entre no quiz{% endif %}</h2>
+      <h2>{% if needs_card %}Escolha uma carta {{ event.entry_card_rarity }} para entrar{% else %}Entre no quiz sem carta{% endif %}</h2>
       {% if not needs_card %}<form method="post" action="{% url 'kahoot_join' event.pk %}">{% csrf_token %}<button class="button button-gold">Participar sem carta</button></form>{% endif %}
       <div class="kahoot-cards" {% if not needs_card %}hidden{% endif %}>
         {% for card in cards %}
@@ -43,10 +43,10 @@
                 {% elif card.definition.image %}<img src="{% static card.definition.image %}" alt="">
                 {% else %}<span class="stake-fallback">{{ card.definition.name }}</span>{% endif %}
               </span>
-              <strong>{{ card.definition.name }}</strong><span class="crystal-rarity">RARIDADE {{ event.kahoot_card_rarity }}</span>
+              <strong>{{ card.definition.name }}</strong><span class="crystal-rarity">RARIDADE {{ event.entry_card_rarity }}</span>
             </button>
           </form>
-        {% empty %}<p>Você não possui cartas {{ event.kahoot_card_rarity }} disponíveis.</p>{% endfor %}
+        {% empty %}<p>Você não possui cartas {{ event.entry_card_rarity }} disponíveis.</p>{% endfor %}
       </div>
     </section>
   {% elif player is None and game.status != 'finished' %}
@@ -68,14 +68,14 @@
 </style>
 <script src="https://cdn.socket.io/4.8.1/socket.io.min.js" crossorigin="anonymous"></script>
 <script>
-(()=>{const isTeacher={{ is_teacher|yesno:"true,false" }},myId={{ request.user.pk }},socket=window.io?.({auth:{game_id:{{ game.pk }},game_type:'kahoot_live'}}),status=document.getElementById('kahoot-status'),prompt=document.getElementById('kahoot-prompt'),choices=document.getElementById('kahoot-choices'),players=document.getElementById('kahoot-players'),controls=document.getElementById('kahoot-controls');function esc(x){const n=document.createElement('span');n.textContent=x;return n.innerHTML}socket?.on('state',s=>{status.textContent=s.status==='lobby'?'Aguardando o professor iniciar...':s.status==='finished'?'Quiz encerrado':'Pergunta '+(s.current_question+1)+' de '+s.question_count;prompt.textContent=s.question?.prompt||'';choices.replaceChildren();if(s.question){s.question.choices.forEach((choice,index)=>{const player=s.players.find(p=>p.student_id===myId);const button=document.createElement('button');button.className='kahoot-answer';button.textContent=choice;button.disabled=isTeacher||s.status!=='playing'||player?.last_answer!==null&&player?.last_answer!==undefined;button.onclick=()=>socket.emit('answer',{choice:index});choices.append(button)})}players.innerHTML=s.players.slice().sort((a,b)=>b.score-a.score||a.student__username.localeCompare(b.student__username)).map(p=>`<p>${esc(p.student__username)} <strong>${p.score}</strong></p>`).join('')||'<p>Aguardando alunos.</p>';if(s.status==='finished'){const winner=s.players.slice().sort((a,b)=>b.score-a.score)[0];controls.innerHTML=`<div class="kahoot-winner"><span>Vencedor do quiz</span><strong>${esc(winner?.student__username||'Sem vencedor')}</strong><span>${winner?.score||0} pontos · {{ event.max_points }} pontos do evento</span><a class="button button-gold" href="{% url 'home' %}">Voltar ao início</a></div>`}});setInterval(()=>socket?.emit('sync'),900)})();
+(()=>{const isTeacher={{ is_teacher|yesno:"true,false" }},myId={{ request.user.pk }},socket=window.io?.({auth:{game_id:{{ game.pk }},game_type:'kahoot_live'}}),status=document.getElementById('kahoot-status'),prompt=document.getElementById('kahoot-prompt'),choices=document.getElementById('kahoot-choices'),players=document.getElementById('kahoot-players'),controls=document.getElementById('kahoot-controls');function esc(x){const n=document.createElement('span');n.textContent=x;return n.innerHTML}socket?.on('state',s=>{status.textContent=s.status==='lobby'?'Aguardando o professor iniciar...':s.status==='finished'?'Quiz encerrado':'Pergunta '+(s.current_question+1)+' de '+s.question_count;prompt.textContent=s.question?.prompt||'';choices.replaceChildren();if(s.question){s.question.choices.forEach((choice,index)=>{const player=s.players.find(p=>p.student_id===myId);const button=document.createElement('button');button.className='kahoot-answer';button.textContent=choice;button.disabled=isTeacher||s.status!=='playing'||player?.last_answer!==null&&player?.last_answer!==undefined;button.onclick=()=>socket.emit('answer',{choice:index});choices.append(button)})}players.innerHTML=s.players.slice().sort((a,b)=>b.score-a.score||a.student__username.localeCompare(b.student__username)).map(p=>`<p>${esc(p.student__username)} <strong>${p.score}</strong></p>`).join('')||'<p>Aguardando alunos.</p>';if(s.status==='finished'){const winner=s.players.slice().sort((a,b)=>b.score-a.score)[0];controls.innerHTML=`<div class="kahoot-winner"><span>Vencedor do quiz</span><strong>${esc(winner?.student__username||'Sem vencedor')}</strong><span>${winner?.score||0} pontos · {% if event.max_points %}{{ event.max_points }} pontos do evento{% else %}evento sem pontuacao{% endif %}</span><a class="button button-gold" href="{% url 'home' %}">Voltar ao início</a></div>`}});setInterval(()=>socket?.emit('sync'),900)})();
 </script>
 <script>
 (() => {
   const controls = document.getElementById("kahoot-controls");
   const scoreboard = document.getElementById("kahoot-players");
   const maxPoints = {{ event.max_points }};
-  const awards = [maxPoints, Math.max(1, Math.ceil(maxPoints * 0.75)), Math.max(1, Math.ceil(maxPoints * 0.5))];
+  const awards = [maxPoints, Math.ceil(maxPoints * 0.75), Math.ceil(maxPoints * 0.5)];
 
   function renderPodium() {
     const panel = controls.querySelector(".kahoot-winner");
@@ -96,7 +96,7 @@
       const name = document.createElement("strong");
       name.textContent = `${places[index]} · ${row.childNodes[0].textContent.trim()}`;
       const score = document.createElement("span");
-      score.textContent = `${row.querySelector("strong")?.textContent || 0} pontos no quiz · ${awards[index]} pontos do evento`;
+      score.textContent = maxPoints > 0 ? `${row.querySelector("strong")?.textContent || 0} pontos no quiz - ${awards[index]} pontos do evento` : `${row.querySelector("strong")?.textContent || 0} pontos no quiz - evento sem pontuacao`;
       item.append(name, score);
       list.append(item);
     });

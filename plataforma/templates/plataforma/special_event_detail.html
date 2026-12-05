@@ -3,7 +3,7 @@
 {% block content %}
   <a class="back-link" href="{% url 'home' %}">← Voltar ao início</a>
   <section class="panel activity-panel special-event-panel">
-    <div class="eyebrow">EVENTO ESPECIAL · ENTREGA EM GRUPO · ATÉ {{ event.max_points }} PONTOS</div>
+    <div class="eyebrow">EVENTO ESPECIAL · ENTREGA EM GRUPO · {% if event.max_points %}ATÉ {{ event.max_points }} PONTOS{% else %}SEM PONTOS{% endif %}</div>
     <h1>{{ event.title }}</h1>
     <p class="preserve-lines">{{ event.description }}</p>
   </section>
@@ -67,7 +67,7 @@
             </form>
           {% else %}
             <p class="help-text submission-feedback">
-              {{ submission.get_status_display }} · Pontuação concedida: {{ submission.points_awarded }} de {{ event.max_points }}{% if submission.feedback %} · {{ submission.feedback }}{% endif %}
+              {{ submission.get_status_display }}{% if event.max_points %} - Pontuacao concedida: {{ submission.points_awarded }} de {{ event.max_points }}{% else %} - Evento sem pontos{% endif %}{% if submission.feedback %} - {{ submission.feedback }}{% endif %}
             </p>
           {% endif %}
         </article>
@@ -99,7 +99,7 @@
       {% if submission.status == "pending" %}
         <p>Seu professor ainda vai corrigir a entrega.</p>
       {% else %}
-        <p>{{ submission.points_awarded }} de {{ event.max_points }} pontos</p>
+        {% if event.max_points %}<p>{{ submission.points_awarded }} de {{ event.max_points }} pontos</p>{% else %}<p>Evento sem pontos</p>{% endif %}
         {% if submission.feedback %}<p class="help-text">{{ submission.feedback }}</p>{% endif %}
       {% endif %}
     </section>

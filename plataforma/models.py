@@ -135,11 +135,11 @@ class SpecialEvent(models.Model):
     description = models.TextField()
     max_points = models.PositiveIntegerField(default=10)
     game_type = models.CharField(max_length=20, blank=True, default="")
-    kahoot_card_rarity = models.CharField(
+    entry_card_rarity = models.CharField(
         max_length=2,
         choices=(("", "Sem carta"), ("C", "C"), ("B", "B"), ("A", "A"), ("S", "S"), ("S+", "S+")),
         blank=True,
-        default="B",
+        default="",
     )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -173,7 +173,7 @@ class CrystalGame(models.Model):
 class CrystalGamePlayer(models.Model):
     game = models.ForeignKey(CrystalGame, on_delete=models.CASCADE, related_name="players")
     student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    card = models.OneToOneField("CardInstance", on_delete=models.PROTECT)
+    card = models.OneToOneField("CardInstance", on_delete=models.PROTECT, null=True, blank=True)
     color = models.CharField(max_length=7)
     border_color = models.CharField(max_length=7, default="#17283c")
     x = models.FloatField(default=0)

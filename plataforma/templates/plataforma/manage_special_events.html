@@ -10,7 +10,7 @@
     {% for event in events %}
       <article class="panel special-event-management-card">
         <div>
-          <div class="eyebrow">{% if event.is_active %}ATIVO{% else %}DESATIVADO{% endif %} · ATÉ {{ event.max_points }} PONTOS</div>
+          <div class="eyebrow">{% if event.is_active %}ATIVO{% else %}DESATIVADO{% endif %} · {% if event.max_points %}ATÉ {{ event.max_points }} PONTOS{% else %}SEM PONTOS{% endif %}</div>
           <h2><a href="{% url 'special_event_detail' event.pk %}">{{ event.title }}</a></h2>
           <p class="preserve-lines">{{ event.description }}</p>
         </div>
