@@ -1,0 +1,41 @@
+{% extends "plataforma/base.html" %}
+{% block title %}Battle Royale{% endblock %}
+{% block content %}
+<section class="panel">
+  <h1>Battle Royale</h1>
+  {% if not export_ready %}
+    <p>O cliente web está indisponível.</p>
+  {% elif player %}
+    <p>Carta apostada: <strong>{{ player.card_name }}</strong></p>
+    {% if player.match.status == "lobby" %}
+      <form action="{% url 'battle_royale_leave' player.match_id %}" method="post">
+        {% csrf_token %}
+        <button type="submit">Sair do lobby e liberar carta</button>
+      </form>
+    {% endif %}
+    <div id="battle-royale-config" hidden data-ticket="{% url 'battle_royale_ticket' player.match_id %}">
+      {% csrf_token %}
+    </div>
+    <iframe src="{% url 'battle_royale_export' 'index.html' %}" title="Arena Battle Royale"
+            allow="fullscreen" style="width:100%; height: min(68vh, 720px); min-height: 360px; border: 0"></iframe>
+    <p><a href="{% url 'battle_royale' %}?novo=1">Voltar ao lobby</a></p>
+  {% else %}
+    <p>A partida começa com pelo menos {{ minimum }} alunos conectados. O último sobrevivente recebe todas as cartas apostadas.</p>
+    {% if cards %}
+      <form action="{% url 'battle_royale_join' %}" method="post">
+        {% csrf_token %}
+        <label for="battle-royale-card">Carta para apostar</label>
+        <select id="battle-royale-card" name="card" required>
+          <option value="">Selecione uma carta</option>
+          {% for card in cards %}
+            <option value="{{ card.pk }}">{{ card.definition.name }} [{{ card.definition.rarity }}] · #{{ card.pk }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit">Apostar e entrar no lobby</button>
+      </form>
+    {% else %}
+      <p>Você ainda não tem cartas disponíveis para apostar.</p>
+    {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

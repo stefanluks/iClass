@@ -468,7 +468,9 @@ class CardGiftForm(forms.Form):
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["card"].queryset = (
-            CardInstance.objects.filter(owner=user, is_sold=False).filter(
+            CardInstance.objects.filter(
+                owner=user, is_sold=False, battle_royale_reservation__isnull=True,
+            ).filter(
                 Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED)
             )
             .exclude(

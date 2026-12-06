@@ -94,6 +94,7 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': BASE_DIR / 'db.sqlite3',
+        'OPTIONS': {'transaction_mode': 'IMMEDIATE'},
     }
 }
 
@@ -162,3 +163,7 @@ if not DEBUG:
     CSRF_COOKIE_SECURE = True
     SECURE_SSL_REDIRECT = True
     SECURE_HSTS_SECONDS = 60 * 60 * 24 * 365
+
+# Battle Royale
+BATTLE_ROYALE_MIN_PLAYERS = int(os.environ.get("BATTLE_ROYALE_MIN_PLAYERS", "5"))
+BATTLE_ROYALE_CAPACITY = int(os.environ.get("BATTLE_ROYALE_CAPACITY", "12"))

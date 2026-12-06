@@ -474,7 +474,8 @@ def _crystal_game(event):
 
 def _crystal_available_cards(student, rarity):
     return CardInstance.objects.filter(
-        owner=student, is_sold=False, definition__rarity=rarity
+        owner=student, is_sold=False, definition__rarity=rarity,
+        battle_royale_reservation__isnull=True
     ).exclude(
         offers_made__status=TradingOffer.Status.PENDING
     ).exclude(
@@ -674,7 +675,8 @@ def _kahoot_access(request, event):
 
 def _kahoot_available_cards(student, rarity):
     return CardInstance.objects.filter(
-        owner=student, is_sold=False, definition__rarity=rarity
+        owner=student, is_sold=False, definition__rarity=rarity,
+        battle_royale_reservation__isnull=True
     ).exclude(offers_made__status=TradingOffer.Status.PENDING).exclude(
         offers_requested__status=TradingOffer.Status.PENDING
     ).select_related("definition").distinct()
@@ -1382,7 +1384,9 @@ def collection(request, gift_form=None, gift_modal_open=False):
         )
 
     sellable_cards = (
-        CardInstance.objects.filter(owner=request.user, is_sold=False)
+        CardInstance.objects.filter(
+            owner=request.user, is_sold=False, battle_royale_reservation__isnull=True,
+        )
         .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
         .exclude(offers_made__status=TradingOffer.Status.PENDING)
         .exclude(offers_requested__status=TradingOffer.Status.PENDING)
