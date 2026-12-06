@@ -7,6 +7,8 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
 
+    initial = True
+
     dependencies = [
         ('plataforma', '0028_crystalgame_next_crystal_at_and_more'),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
@@ -19,7 +21,6 @@ class Migration(migrations.Migration):
                 ('id', models.BigAutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
                 ('status', models.CharField(choices=[('lobby', 'Lobby'), ('playing', 'Em andamento'), ('finished', 'Finalizado')], default='lobby', max_length=10)),
                 ('current_question', models.PositiveSmallIntegerField(default=0)),
-                ('question_started_at', models.DateTimeField(blank=True, null=True)),
                 ('event', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='kahoot_game', to='plataforma.specialevent')),
             ],
         ),

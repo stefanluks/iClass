@@ -33,6 +33,7 @@
           {% if user.profile.role == "student" %}
             <a href="{% url 'collection' %}">Coleção</a>
             <a href="{% url 'shop' %}">Loja</a>
+            <a href="{% url 'battle_royale' %}">Battle Royale</a>
           {% endif %}
         {% endif %}
         <a class="profile-nav-link" href="{% url 'edit_profile' %}">

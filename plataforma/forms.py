@@ -146,7 +146,7 @@ class ActivityForm(forms.ModelForm):
         labels = {
             "title": "Título",
             "description": "Instruções",
-            "max_points": "Pontuação máxima",
+            "max_points": "Pontuação do evento (0 = sem pontos)",
             "answer_type": "Tipo de resposta",
         }
         widgets = {
@@ -175,28 +175,29 @@ class SpecialEventForm(forms.ModelForm):
             ("crystal_rush", "Minigame: Caça aos cristais"),
             ("kahoot_live", "Quiz ao vivo"),
         )
-        self.fields["kahoot_card_rarity"].label = "Carta para entrar no quiz"
-        self.fields["kahoot_card_rarity"].help_text = "Escolha a raridade exigida ou Sem carta. Essa opção é usada apenas no quiz ao vivo."
+        self.fields["entry_card_rarity"].label = "Carta para entrar no minigame"
+        self.fields["entry_card_rarity"].help_text = "Escolha a raridade exigida ou Sem carta."
+        self.fields["max_points"].help_text = "Informe 0 para criar o evento sem pontos."
 
     class Meta:
         model = SpecialEvent
-        fields = ("title", "description", "max_points", "game_type", "kahoot_card_rarity")
+        fields = ("title", "description", "max_points", "game_type", "entry_card_rarity")
         labels = {
             "title": "Título",
             "description": "Descrição",
-            "max_points": "Pontuação máxima",
+            "max_points": "Pontuacao do evento (0 = sem pontos)",
             "game_type": "Tipo de evento",
-            "kahoot_card_rarity": "Carta para entrar no quiz",
+            "entry_card_rarity": "Carta para entrar no minigame",
         }
         widgets = {
             "description": forms.Textarea(attrs={"rows": 5}),
-            "max_points": forms.NumberInput(attrs={"min": 1, "max": 1000}),
+            "max_points": forms.NumberInput(attrs={"min": 0, "max": 1000}),
         }
 
     def clean_max_points(self):
         points = self.cleaned_data["max_points"]
-        if not 1 <= points <= 1000:
-            raise forms.ValidationError("A pontuação máxima deve ficar entre 1 e 1000.")
+        if not 0 <= points <= 1000:
+            raise forms.ValidationError("A pontuacao deve ficar entre 0 e 1000.")
         return points
 
 
@@ -467,7 +468,9 @@ class CardGiftForm(forms.Form):
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["card"].queryset = (
-            CardInstance.objects.filter(owner=user, is_sold=False).filter(
+            CardInstance.objects.filter(
+                owner=user, is_sold=False, battle_royale_reservation__isnull=True,
+            ).filter(
                 Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED)
             )
             .exclude(

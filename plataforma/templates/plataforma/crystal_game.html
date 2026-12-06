@@ -5,13 +5,13 @@
 <section class="crystal-page" id="crystal-page">
   {% if step == 'finished' %}
     <section class="crystal-result" aria-live="polite">
-      {% if winner %}<h1 class="crystal-winner-title">Vencedor</h1><div class="crystal-result-square" style="--player-fill:{{ winner.color }};--player-border:{{ winner.border_color }}"><span>{{ winner.student.username }}</span><small>{{ winner.score }} cristais</small></div><p>{{ event.max_points }} pontos</p>
+      {% if winner %}<h1 class="crystal-winner-title">Vencedor</h1><div class="crystal-result-square" style="--player-fill:{{ winner.color }};--player-border:{{ winner.border_color }}"><span>{{ winner.student.username }}</span><small>{{ winner.score }} cristais</small></div>{% if event.max_points %}<p>{{ event.max_points }} pontos</p>{% else %}<p>Evento sem pontuacao</p>{% endif %}
       {% else %}<p>Partida encerrada sem vencedor.</p>{% endif %}
     </section>
   {% elif step == 'card' %}
     <section class="crystal-entry-step">
       <div class="eyebrow">MINIGAME</div>
-      <h1>Escolha uma carta C para jogar</h1>
+      <h1>Escolha uma carta {{ event.entry_card_rarity }} para jogar</h1>
       <div class="crystal-card-grid">
         {% for card in cards %}
           <form class="crystal-card-form" method="post" action="{% url 'crystal_game_choose_card' event.pk %}">
@@ -23,24 +23,24 @@
                 {% else %}<span class="stake-fallback">{{ card.definition.name }}</span>{% endif %}
               </span>
               <strong>{{ card.definition.name }}</strong>
-              <span class="crystal-rarity">RARIDADE C</span>
+              <span class="crystal-rarity">RARIDADE {{ event.entry_card_rarity }}</span>
             </button>
           </form>
-        {% empty %}<p>Voc&ecirc; n&atilde;o tem cartas C dispon&iacute;veis.</p>{% endfor %}
+        {% empty %}<p>Voce nao tem cartas {{ event.entry_card_rarity }} disponiveis.</p>{% endfor %}
       </div>
     </section>
   {% elif step == 'colors' %}
     <section class="crystal-entry-step crystal-color-step">
-      <div class="eyebrow">PERSONALIZE SEU JOGADOR</div>
+      <div class="eyebrow">{% if selected_card %}PERSONALIZE SEU JOGADOR{% else %}ENTRADA SEM CARTA{% endif %}</div>
       <h1>Escolha as cores do seu quadrado</h1>
-      <div class="crystal-color-card">
+      {% if selected_card %}<div class="crystal-color-card">
         {% if selected_card.definition.uploaded_image %}<img src="{{ selected_card.definition.uploaded_image.url }}" alt="{{ selected_card.definition.name }}">
         {% elif selected_card.definition.image %}<img src="{% static selected_card.definition.image %}" alt="{{ selected_card.definition.name }}">
         {% else %}<div class="stake-fallback">{{ selected_card.definition.name }}</div>{% endif %}
         <strong>{{ selected_card.definition.name }}</strong>
-      </div>
+      </div>{% endif %}
       <form class="crystal-color-form" method="post" action="{% url 'crystal_game_join' event.pk %}">
-        {% csrf_token %}<input type="hidden" name="card" value="{{ selected_card.pk }}">
+        {% csrf_token %}{% if selected_card %}<input type="hidden" name="card" value="{{ selected_card.pk }}">{% endif %}
         <label for="player-fill-color">Cor de preenchimento</label><input id="player-fill-color" name="color" type="color" value="#118ab2">
         <label for="player-border-color">Cor da borda</label><input id="player-border-color" name="border_color" type="color" value="#17283c">
         <div id="player-square-preview" aria-label="Pr&eacute;via do jogador"><span>Seu nome</span></div>
@@ -95,8 +95,8 @@
  let state={status:'{{ game.status }}',players:[],crystals:[],lightning:null}, keys=new Set(), lastMove=0, syncTimer=null;
  const socket=window.io&&step==='lobby'?io({auth:{game_id:{{ game.pk }}}}):null;
  function escapeText(value){const node=document.createElement('span');node.textContent=value;return node.innerHTML}
- function renderFinal(snapshot){if(lobby)lobby.hidden=true;const result=document.getElementById('crystal-result');result.hidden=false;const winner=snapshot.players.find(p=>p.student_id===snapshot.winner_id);result.innerHTML=winner?`<h1 class="crystal-winner-title">Vencedor</h1><div class="crystal-result-square" style="--player-fill:${winner.color};--player-border:${winner.border_color}"><span>${escapeText(winner.student__username)}</span><small>${winner.score} cristais</small></div><p>${snapshot.winner_points} pontos</p>`:'<p>Partida encerrada sem vencedor.</p>';}
- if(socket){socket.on('state',snapshot=>{state=snapshot;if(snapshot.status==='finished'){renderFinal(snapshot);if(syncTimer)clearInterval(syncTimer);return;}if(snapshot.status==='playing'){lobby.classList.add('game-active');document.getElementById('lobby-heading').hidden=true;status.textContent='Partida em andamento';}else{status.textContent='Aguardando o professor iniciar a partida...';}list.innerHTML=snapshot.players.slice().sort((a,b)=>b.score-a.score||a.student__username.localeCompare(b.student__username)).map(player=>`<div class="crystal-score-row"><div class="score-player-square" style="--player-fill:${player.color};--player-border:${player.border_color}"><span>${escapeText(player.student__username)}</span></div><strong>${player.score}${player.speed_boost?' &#9889;':''}</strong></div>`).join('')||'<p class="empty-roster">Aguardando alunos</p>';if(snapshot.ends_at){const seconds=Math.max(0,Math.ceil((new Date(snapshot.ends_at)-Date.now())/1000));clock.textContent=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`}else clock.textContent=`${snapshot.duration}:00`;});syncTimer=setInterval(()=>socket.emit('sync'),500);}
+ function renderFinal(snapshot){if(lobby)lobby.hidden=true;const result=document.getElementById('crystal-result');result.hidden=false;const winner=snapshot.players.find(p=>p.student_id===snapshot.winner_id);result.innerHTML=winner?`<h1 class="crystal-winner-title">Vencedor</h1><div class="crystal-result-square" style="--player-fill:${winner.color};--player-border:${winner.border_color}"><span>${escapeText(winner.student__username)}</span><small>${winner.score} cristais</small></div><p>${snapshot.winner_points ? `${snapshot.winner_points} pontos` : "Evento sem pontuacao"}</p>`:'<p>Partida encerrada sem vencedor.</p>';}
+ if(socket){socket.on('state',snapshot=>{state=snapshot;if(snapshot.status==='finished'){renderFinal(snapshot);if(syncTimer)clearInterval(syncTimer);return;}if(snapshot.status==='playing'){lobby.classList.add('game-active');document.getElementById('lobby-heading').hidden=true;status.textContent='Partida em andamento';}else{status.textContent='Aguardando o professor iniciar a partida...';}list.innerHTML=snapshot.players.slice().sort((a,b)=>b.score-a.score||a.student__username.localeCompare(b.student__username)).map(player=>`<div class="crystal-score-row"><div class="score-player-square" style="--player-fill:${player.color};--player-border:${player.border_color}"><span>${escapeText(player.student__username)}</span></div><strong>${player.score}${player.speed_boost?' &#9889;':''}</strong></div>`).join('')||'<p class="empty-roster">Aguardando alunos</p>';if(snapshot.ends_at){const seconds=Math.max(0,Math.ceil((new Date(snapshot.ends_at)-Date.now())/1000));clock.textContent=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`}else clock.textContent=`${snapshot.duration}:00`;});syncTimer=setInterval(()=>{if(state.status!=='playing')socket.emit('sync')},1000);}
  const fillInput=document.getElementById('player-fill-color'), borderInput=document.getElementById('player-border-color'), preview=document.getElementById('player-square-preview');
  function updatePreview(){if(preview&&fillInput&&borderInput){preview.style.background=fillInput.value;preview.style.borderColor=borderInput.value;}}
  fillInput?.addEventListener('input',updatePreview);borderInput?.addEventListener('input',updatePreview);updatePreview();
