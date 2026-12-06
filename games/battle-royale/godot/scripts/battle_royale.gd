@@ -107,7 +107,7 @@ func _request_ticket() -> void:
 		var json: Variant = JSON.parse_string(response[3].get_string_from_utf8())
 		ticket = str(json.get("ticket", "")) if json is Dictionary else ""
 	if ticket == "denied":
-		state = "expired"
+		_set_state("expired")
 		hud.text = "Acesso encerrado. Volte ao lobby para verificar sua sessão ou aposta."
 		return
 	if ticket.is_empty():
@@ -150,7 +150,7 @@ func _process(delta: float) -> void:
 		var close_code := peer.get_close_code()
 		peer = null
 		if close_code == 4001:
-			state = "expired"
+			_set_state("expired")
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			crosshair.hide()
 			hud.text = "O jogo foi aberto em outra aba. Volte ao lobby para jogar aqui."
@@ -237,8 +237,20 @@ func _build_arena(data: Dictionary) -> void:
 	arena.add_child(zone)
 
 
+func _set_state(next_state: String) -> void:
+	if state == next_state:
+		return
+	state = next_state
+	if OS.has_feature("web"):
+		JavaScriptBridge.eval(
+			'window.parent.document.dispatchEvent(new CustomEvent("battle-royale-state", {detail: %s}))'
+			% JSON.stringify(state),
+			true
+		)
+
+
 func _render_snapshot(data: Dictionary) -> void:
-	state = data.status
+	_set_state(data.status)
 	if state in ["finished", "cancelled", "expired"]:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		crosshair.hide()
