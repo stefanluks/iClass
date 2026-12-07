@@ -2,16 +2,17 @@
 {% load static %}
 {% block title %}Ca&ccedil;a aos cristais{% endblock %}
 {% block content %}
-<section class="crystal-page" id="crystal-page">
+<section class="crystal-page" id="crystal-page" data-game-type="{{ event.game_type }}">
   {% if step == 'finished' %}
     <section class="crystal-result" aria-live="polite">
       {% if winner %}<h1 class="crystal-winner-title">Vencedor</h1><div class="crystal-result-square" style="--player-fill:{{ winner.color }};--player-border:{{ winner.border_color }}">{% if winner.use_profile_avatar %}{% if winner.student.profile.avatar == "custom" and winner.student.profile.custom_avatar %}<img class="crystal-player-avatar" src="{{ winner.student.profile.custom_avatar.url }}" alt="">{% elif winner.student.profile.avatar != "custom" %}<span class="crystal-player-avatar avatar-sprite avatar-sprite-{{ winner.student.profile.avatar }}" aria-hidden="true"></span>{% endif %}{% endif %}<span>{{ winner.student.username }}</span><small>{{ winner.score }} cristais</small></div><p>{{ event.max_points }} pontos</p>
       {% else %}<p>Partida encerrada sem vencedor.</p>{% endif %}
+      {% if is_teacher %}<form method="post" action="{% url 'crystal_game_restart' event.pk %}">{% csrf_token %}<button class="button button-gold">Iniciar nova partida</button></form>{% endif %}
     </section>
   {% elif step == 'card' %}
     <section class="crystal-entry-step">
       <div class="eyebrow">MINIGAME</div>
-      <h1>Escolha uma carta C para jogar</h1>
+      <h1>Escolha uma carta {{ event.entry_card_rarity }} para jogar</h1>
       <div class="crystal-card-grid">
         {% for card in cards %}
           <form class="crystal-card-form" method="post" action="{% url 'crystal_game_choose_card' event.pk %}">
@@ -23,24 +24,24 @@
                 {% else %}<span class="stake-fallback">{{ card.definition.name }}</span>{% endif %}
               </span>
               <strong>{{ card.definition.name }}</strong>
-              <span class="crystal-rarity">RARIDADE C</span>
+              <span class="crystal-rarity">RARIDADE {{ event.entry_card_rarity }}</span>
             </button>
           </form>
-        {% empty %}<p>Voc&ecirc; n&atilde;o tem cartas C dispon&iacute;veis.</p>{% endfor %}
+        {% empty %}<p>Voc&ecirc; n&atilde;o tem cartas {{ event.entry_card_rarity }} dispon&iacute;veis.</p>{% endfor %}
       </div>
     </section>
   {% elif step == 'colors' %}
     <section class="crystal-entry-step crystal-color-step">
       <div class="eyebrow">PERSONALIZE SEU JOGADOR</div>
       <h1>Escolha as cores do seu quadrado</h1>
-      <div class="crystal-color-card">
+      {% if selected_card %}<div class="crystal-color-card">
         {% if selected_card.definition.uploaded_image %}<img src="{{ selected_card.definition.uploaded_image.url }}" alt="{{ selected_card.definition.name }}">
         {% elif selected_card.definition.image %}<img src="{% static selected_card.definition.image %}" alt="{{ selected_card.definition.name }}">
         {% else %}<div class="stake-fallback">{{ selected_card.definition.name }}</div>{% endif %}
         <strong>{{ selected_card.definition.name }}</strong>
-      </div>
+      </div>{% else %}<p>Voc&ecirc; entrar&aacute; sem usar uma carta.</p>{% endif %}
       <form class="crystal-color-form" method="post" action="{% url 'crystal_game_join' event.pk %}">
-        {% csrf_token %}<input type="hidden" name="card" value="{{ selected_card.pk }}">
+        {% csrf_token %}{% if selected_card %}<input type="hidden" name="card" value="{{ selected_card.pk }}">{% endif %}
         <label for="player-fill-color">Cor de preenchimento</label><input id="player-fill-color" name="color" type="color" value="#118ab2">
         <label for="player-border-color">Cor da borda</label><input id="player-border-color" name="border_color" type="color" value="#17283c">
         <label for="use-profile-avatar">Usar &iacute;cone do perfil</label><input id="use-profile-avatar" name="use_profile_avatar" type="checkbox">
@@ -69,7 +70,10 @@
             {% if game.status == 'lobby' %}Aguardando o professor iniciar a partida...{% else %}Partida em andamento{% endif %}
           </div>
           <div class="crystal-arena" id="crystal-arena" aria-label="Mapa da ca&ccedil;a aos cristais"><canvas id="crystal-canvas" width="900" height="600"></canvas></div>
-          <p class="help-text">Use WASD ou as setas para mover e coletar cristais. Pegue o raio para dobrar sua velocidade.</p>
+          <p class="help-text">{% if event.game_type == 'crystal_hunters_v2' %}Use WASD ou as setas para mover, colete cristais e clique para disparar nos colegas.{% else %}Use WASD ou as setas para mover e coletar cristais. Pegue o raio para dobrar sua velocidade.{% endif %}</p>
+          {% if is_teacher and game.status == 'playing' %}
+            <form class="crystal-restart-controls" method="post" action="{% url 'crystal_game_restart' event.pk %}" onsubmit="return confirm('Reiniciar agora? Nenhum ponto será distribuído nesta partida.');">{% csrf_token %}<button class="button button-quiet">Reiniciar sem pontuar</button></form>
+          {% endif %}
           {% if is_teacher and game.status == 'lobby' %}
             <div id="teacher-controls" class="crystal-teacher-controls">
               <form method="post" action="{% url 'crystal_game_duration' event.pk %}">{% csrf_token %}<label for="duration">Dura&ccedil;&atilde;o</label><select id="duration" name="duration"><option value="1" {% if game.duration_minutes == 1 %}selected{% endif %}>1 minuto</option><option value="3" {% if game.duration_minutes == 3 %}selected{% endif %}>3 minutos</option><option value="5" {% if game.duration_minutes == 5 %}selected{% endif %}>5 minutos</option></select><button class="button button-quiet">Salvar dura&ccedil;&atilde;o</button></form>
@@ -80,7 +84,7 @@
         <aside class="panel crystal-scoreboard">
           <div class="crystal-scoreboard-heading"><h2>Pontua&ccedil;&atilde;o</h2><strong id="game-clock">{{ game.duration_minutes }}:00</strong></div>
           <div class="crystal-score-list" id="player-list">
-            {% for p in players %}<div class="crystal-score-row"><div class="score-player-square" style="--player-fill:{{ p.color }};--player-border:{{ p.border_color }}">{% if p.use_profile_avatar %}{% if p.student.profile.avatar == "custom" and p.student.profile.custom_avatar %}<img class="crystal-player-avatar" src="{{ p.student.profile.custom_avatar.url }}" alt="">{% elif p.student.profile.avatar != "custom" %}<span class="crystal-player-avatar avatar-sprite avatar-sprite-{{ p.student.profile.avatar }}" aria-hidden="true"></span>{% endif %}{% endif %}<span>{{ p.student.username }}</span></div><strong>{{ p.score }}{% if p.speed_boost %} &#9889;{% endif %}</strong></div>
+            {% for p in players %}<div class="crystal-score-row"><div class="score-player-square" style="--player-fill:{{ p.color }};--player-border:{{ p.border_color }}">{% if p.use_profile_avatar %}{% if p.student.profile.avatar == "custom" and p.student.profile.custom_avatar %}<img class="crystal-player-avatar" src="{{ p.student.profile.custom_avatar.url }}" alt="">{% elif p.student.profile.avatar != "custom" %}<span class="crystal-player-avatar avatar-sprite avatar-sprite-{{ p.student.profile.avatar }}" aria-hidden="true"></span>{% endif %}{% endif %}<span>{{ p.student.username }}</span></div><strong>{{ p.score }}{% if p.speed_boost %} &#9889;{% endif %}{% if event.game_type == 'crystal_hunters_v2' %}<small class="player-hearts">♡ {{ p.hearts }}</small>{% endif %}</strong></div>
             {% empty %}<p class="empty-roster">Aguardando alunos</p>{% endfor %}
           </div>
         </aside>
@@ -91,35 +95,79 @@
 </section>
 <style>
 .crystal-page{max-width:1180px;margin:0 auto}.crystal-entry-step{max-width:950px;margin:2rem auto}.crystal-entry-step h1{margin:.4rem 0 1.4rem}.crystal-card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:1rem}.crystal-card-form{margin:0}.crystal-card-choice{display:grid;justify-items:center;gap:.6rem;width:100%;height:100%;padding:.9rem;border:1px solid #d2dce7;border-radius:16px;background:linear-gradient(155deg,#fff,#e9f0f7);color:#1b2d42;cursor:pointer;text-align:center;box-shadow:0 5px 14px #1b2d4217;transition:transform .18s,box-shadow .18s,border-color .18s}.crystal-card-choice:hover,.crystal-card-choice:focus-visible{transform:translateY(-4px);border-color:#f6bf55;box-shadow:0 12px 24px #1b2d4226;outline:3px solid #f6bf5570}.crystal-card-art{display:grid;place-items:center;width:130px;height:170px;overflow:hidden;border-radius:10px;background:#243b56}.crystal-card-art img,.crystal-color-card img{width:100%;height:100%;object-fit:cover}.crystal-rarity{font-size:.72rem;font-weight:800;letter-spacing:.08em;color:#65788c}.stake-fallback{display:grid;place-items:center;width:100%;height:100%;box-sizing:border-box;padding:.5rem;background:#243b56;color:white;text-align:center}.crystal-color-step{max-width:430px}.crystal-color-card{display:grid;justify-items:center;gap:.5rem;width:140px;margin:0 auto 1rem;padding:.7rem;border:1px solid #cfdae5;border-radius:14px;background:#f4f7fa}.crystal-color-card img,.crystal-color-card .stake-fallback{width:120px;height:150px;border-radius:8px}.crystal-color-form{display:grid;grid-template-columns:1fr auto;align-items:center;gap:.8rem;padding:1.2rem;border-radius:16px;background:#fff;box-shadow:0 8px 24px #14223518}.crystal-color-form input[type=color]{width:56px;height:42px;padding:2px;border:1px solid #cbd6e1;border-radius:8px;background:white;cursor:pointer}.crystal-color-form button{grid-column:1/-1}.crystal-color-form label{font-weight:700}#player-square-preview{grid-column:1/-1;justify-self:center;width:110px;aspect-ratio:1;display:grid;align-content:center;justify-items:center;gap:.3rem;box-sizing:border-box;padding:.5rem;border:9px solid #17283c;border-radius:10px;background:#118ab2;color:white;text-align:center;text-shadow:0 1px 3px #000;font-size:.85rem;font-weight:800;overflow-wrap:anywhere}.crystal-player-avatar{display:block;width:60%;height:60%;object-fit:cover;border-radius:50%;border:2px solid #fff;box-shadow:0 1px 4px #0007}.crystal-player-avatar.avatar-sprite{background-size:cover}.score-player-square .crystal-player-avatar{width:62%;height:auto;aspect-ratio:1}.score-player-square .crystal-player-avatar.avatar-sprite{height:62%}
-.crystal-lobby-heading{margin-bottom:1rem}.crystal-layout{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:1rem}.crystal-arena-panel,.crystal-scoreboard{padding:1rem}.crystal-waiting-message{text-align:center;font-size:1.1rem;font-weight:800;padding:.5rem;color:#203b55}.crystal-arena{box-sizing:border-box;background:#142235;border:3px solid #2b425e;border-radius:16px;overflow:hidden;aspect-ratio:3/2}.crystal-arena canvas{display:block;width:100%;height:100%}.crystal-arena-panel .help-text{margin-bottom:0}.crystal-scoreboard-heading{display:flex;align-items:center;justify-content:space-between;gap:.5rem}.crystal-scoreboard-heading h2{font-size:1.1rem}.crystal-score-list{display:grid;gap:.65rem}.crystal-score-row{display:grid;grid-template-columns:72px 1fr;align-items:center;gap:.65rem}.score-player-square{box-sizing:border-box;width:68px;aspect-ratio:1;display:grid;place-items:center;padding:.3rem;overflow:hidden;border:4px solid var(--player-border);border-radius:8px;background:var(--player-fill);color:white;text-align:center;text-shadow:0 1px 3px #000;font-size:.65rem;font-weight:800;overflow-wrap:anywhere}.crystal-score-row>strong{display:grid;place-items:center;min-height:40px;padding:.2rem;border-radius:8px;background:#edf3f8;color:#17283c;font-size:1.2rem}.crystal-teacher-controls{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap;margin-top:1rem}.crystal-teacher-controls form{display:flex;align-items:center;gap:.6rem}.crystal-result{min-height:72vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.2rem;text-align:center}.crystal-result-square{box-sizing:border-box;width:min(62vw,220px);aspect-ratio:1;display:grid;place-content:center;justify-items:center;gap:.35rem;padding:1rem;border:12px solid var(--player-border);border-radius:18px;background:var(--player-fill);color:#fff;text-align:center;text-shadow:0 2px 5px #000;font-size:clamp(1.1rem,4vw,2rem);font-weight:900;overflow-wrap:anywhere;box-shadow:0 16px 40px #14223535}.crystal-result-square .crystal-player-avatar{width:55%;height:auto;aspect-ratio:1}.crystal-result-square .crystal-player-avatar.avatar-sprite{height:55%}.crystal-result-square small{font-size:clamp(.8rem,2.5vw,1rem);font-weight:800}.crystal-result p{margin:0;font-size:1.5rem;font-weight:800}.crystal-winner-title{margin:0;font-size:clamp(1.5rem,5vw,2.6rem)}[hidden]{display:none!important}
+.crystal-lobby-heading{margin-bottom:1rem}.crystal-layout{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:1rem}.crystal-arena-panel,.crystal-scoreboard{padding:1rem}.crystal-arena-panel{position:relative}.crystal-waiting-message{text-align:center;font-size:1.1rem;font-weight:800;padding:.5rem;color:#203b55}.crystal-arena{box-sizing:border-box;background:#142235;border:3px solid #2b425e;border-radius:16px;overflow:hidden;aspect-ratio:3/2}.crystal-arena canvas{display:block;width:100%;height:100%}.crystal-page[data-game-type="crystal_hunters_v2"] .crystal-arena canvas{cursor:crosshair}.crystal-arena-panel .help-text{margin-bottom:0}.crystal-scoreboard-heading{display:flex;align-items:center;justify-content:space-between;gap:.5rem}.crystal-scoreboard-heading h2{font-size:1.1rem}.crystal-score-list{display:grid;gap:.65rem}.crystal-score-row{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:.65rem}.score-player-square{box-sizing:border-box;width:80px;aspect-ratio:1;display:grid;place-items:center;padding:.3rem;overflow:hidden;border:4px solid var(--player-border);border-radius:8px;background:var(--player-fill);color:white;text-align:center;text-shadow:0 1px 3px #000;font-size:.72rem;font-weight:800;overflow-wrap:anywhere}.crystal-score-row>strong{display:grid;place-items:center;min-height:46px;padding:.2rem;border-radius:8px;background:#edf3f8;color:#17283c;font-size:1.2rem}.player-hearts{display:block;color:#ce3546;font-size:.9rem}.crystal-teacher-controls{display:flex;align-items:center;justify-content:space-between;gap:.7rem;flex-wrap:wrap;margin-top:1rem}.crystal-teacher-controls form{display:flex;align-items:center;gap:.6rem}.crystal-result{min-height:72vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1.2rem;text-align:center}.crystal-result-square{box-sizing:border-box;width:min(62vw,220px);aspect-ratio:1;display:grid;place-content:center;justify-items:center;gap:.35rem;padding:1rem;border:12px solid var(--player-border);border-radius:18px;background:var(--player-fill);color:#fff;text-align:center;text-shadow:0 2px 5px #000;font-size:clamp(1.1rem,4vw,2rem);font-weight:900;overflow-wrap:anywhere;box-shadow:0 16px 40px #14223535}.crystal-result-square .crystal-player-avatar{width:55%;height:auto;aspect-ratio:1}.crystal-result-square .crystal-player-avatar.avatar-sprite{height:55%}.crystal-result-square small{font-size:clamp(.8rem,2.5vw,1rem);font-weight:800}.crystal-result p{margin:0;font-size:1.5rem;font-weight:800}.crystal-winner-title{margin:0;font-size:clamp(1.5rem,5vw,2.6rem)}.crystal-restart-controls{position:absolute;z-index:2;top:.7rem;left:.7rem}.crystal-restart-controls button{box-shadow:0 2px 12px #0008}[hidden]{display:none!important}
 #game-lobby.game-active{position:fixed;inset:0;z-index:2000;max-width:none;padding:1rem;box-sizing:border-box;background:#111d2a;display:block;color:#fff}#game-lobby.game-active .crystal-layout{height:100%;grid-template-columns:minmax(0,1fr) 250px;gap:0}#game-lobby.game-active .crystal-arena-panel{min-width:0;min-height:0;display:grid;grid-template-rows:minmax(0,1fr);padding:.5rem;background:transparent;border:0;box-shadow:none}#game-lobby.game-active .crystal-waiting-message{display:none}#game-lobby.game-active .crystal-arena{height:100%;min-height:0;aspect-ratio:auto;border-radius:8px}#game-lobby.game-active .crystal-arena canvas{width:100%;height:100%}#game-lobby.game-active .help-text,#game-lobby.game-active #teacher-controls{display:none}#game-lobby.game-active .crystal-scoreboard{overflow:auto;border-radius:0 12px 12px 0;background:#fff;color:#17283c}#game-lobby.game-active .crystal-scoreboard-heading h2{margin-top:0}
-@media(max-width:760px){.crystal-layout{grid-template-columns:1fr}.crystal-scoreboard{order:2}.crystal-score-list{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}#game-lobby.game-active{padding:.3rem}#game-lobby.game-active .crystal-layout{grid-template-columns:minmax(0,1fr) 120px}#game-lobby.game-active .crystal-scoreboard{padding:.5rem}#game-lobby.game-active .crystal-score-row{grid-template-columns:56px 1fr;gap:.3rem}.score-player-square{width:54px}}
+@media(max-width:760px){.crystal-layout{grid-template-columns:1fr}.crystal-scoreboard{order:2}.crystal-score-list{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}#game-lobby.game-active{padding:.3rem}#game-lobby.game-active .crystal-layout{grid-template-columns:minmax(0,1fr) 136px}#game-lobby.game-active .crystal-scoreboard{padding:.5rem}#game-lobby.game-active .crystal-score-row{grid-template-columns:58px 1fr;gap:.3rem}.score-player-square{width:56px}}
 </style>
 <script src="https://cdn.socket.io/4.8.1/socket.io.min.js" crossorigin="anonymous"></script>
 <script>
 (() => {
- const step='{{ step }}', isTeacher={{ is_teacher|yesno:"true,false" }}, myId={{ request.user.pk }};
+ const step='{{ step }}', gameType='{{ event.game_type }}', isV2=gameType==='crystal_hunters_v2', isTeacher={{ is_teacher|yesno:"true,false" }}, myId={{ request.user.pk }};
  const canvas=document.getElementById('crystal-canvas'), ctx=canvas?.getContext('2d'), status=document.getElementById('game-status'), clock=document.getElementById('game-clock'), list=document.getElementById('player-list'), lobby=document.getElementById('game-lobby');
- let state={status:'{{ game.status }}',players:[],crystals:[],lightning:null}, keys=new Set(), lastMove=0, syncTimer=null;
- const socket=window.io&&step==='lobby'?io({auth:{game_id:{{ game.pk }}}}):null;
+ let state={status:'{{ game.status }}',players:[],crystals:[],lightning:null,world:{width:100,height:100}}, keys=new Set(), lastMove=0, syncTimer=null;
+ const socket=window.io&&(step==='lobby'||step==='finished')?io({auth:{game_id:{{ game.pk }},game_type:gameType}}):null;
  function escapeText(value){const node=document.createElement('span');node.textContent=value;return node.innerHTML}
- function renderFinal(snapshot){if(lobby)lobby.hidden=true;const result=document.getElementById('crystal-result');result.hidden=false;const winner=snapshot.players.find(p=>p.student_id===snapshot.winner_id);result.innerHTML=winner?`<h1 class="crystal-winner-title">Vencedor</h1><div class="crystal-result-square" style="--player-fill:${winner.color};--player-border:${winner.border_color}">${playerAvatarMarkup(winner)}<span>${escapeText(winner.student__username)}</span><small>${winner.score} cristais</small></div><p>${snapshot.winner_points} pontos</p>`:'<p>Partida encerrada sem vencedor.</p>';}
+ function renderFinal(snapshot){if(lobby)lobby.hidden=true;const result=document.getElementById('crystal-result');result.hidden=false;const winner=snapshot.players.find(p=>p.student_id===snapshot.winner_id);const restart=isTeacher?`<form method="post" action="{% url 'crystal_game_restart' event.pk %}"><input type="hidden" name="csrfmiddlewaretoken" value="${escapeAttribute(document.querySelector('input[name=csrfmiddlewaretoken]')?.value||'')}"><button class="button button-gold">Iniciar nova partida</button></form>`:'';result.innerHTML=(winner?`<h1 class="crystal-winner-title">Vencedor</h1><div class="crystal-result-square" style="--player-fill:${winner.color};--player-border:${winner.border_color}">${playerAvatarMarkup(winner)}<span>${escapeText(winner.student__username)}</span><small>${winner.score} cristais</small></div><p>${snapshot.winner_points} pontos</p>`:'<p>Partida encerrada sem vencedor.</p>')+restart;}
  function escapeAttribute(value){return String(value).replace(/[&"<>']/g,char=>({'&':'&amp;','"':'&quot;','<':'&lt;','>':'&gt;',"'":'&#39;'}[char]));}
  function playerAvatarMarkup(player){return player.avatar_url?`<img class="crystal-player-avatar" src="${escapeAttribute(player.avatar_url)}" alt="">`:'';}
- if(socket){socket.on('state',snapshot=>{state=snapshot;if(snapshot.status==='finished'){renderFinal(snapshot);if(syncTimer)clearInterval(syncTimer);return;}if(snapshot.status==='playing'){lobby.classList.add('game-active');document.getElementById('lobby-heading').hidden=true;status.textContent='Partida em andamento';}else{status.textContent='Aguardando o professor iniciar a partida...';}list.innerHTML=snapshot.players.slice().sort((a,b)=>b.score-a.score||a.student__username.localeCompare(b.student__username)).map(player=>`<div class="crystal-score-row"><div class="score-player-square" style="--player-fill:${player.color};--player-border:${player.border_color}">${playerAvatarMarkup(player)}<span>${escapeText(player.student__username)}</span></div><strong>${player.score}${player.speed_boost?' &#9889;':''}</strong></div>`).join('')||'<p class="empty-roster">Aguardando alunos</p>';if(snapshot.ends_at){const seconds=Math.max(0,Math.ceil((new Date(snapshot.ends_at)-Date.now())/1000));clock.textContent=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`}else clock.textContent=`${snapshot.duration}:00`;});syncTimer=setInterval(()=>socket.emit('sync'),500);}
+ if(socket){socket.on('state',snapshot=>{if(step==='finished'&&snapshot.status!=='finished'){window.location.reload();return;}if(snapshot.status==='lobby'&&lobby?.classList.contains('game-active')){window.location.reload();return;}state=snapshot;if(snapshot.status==='finished'){renderFinal(snapshot);return;}if(snapshot.status==='playing'){lobby.classList.add('game-active');document.getElementById('lobby-heading').hidden=true;status.textContent='Partida em andamento';}else{status.textContent='Aguardando o professor iniciar a partida...';}list.innerHTML=snapshot.players.slice().sort((a,b)=>b.score-a.score||a.student__username.localeCompare(b.student__username)).map(player=>`<div class="crystal-score-row"><div class="score-player-square" style="--player-fill:${player.color};--player-border:${player.border_color}">${playerAvatarMarkup(player)}<span>${escapeText(player.student__username)}</span></div><strong>${player.score}${player.speed_boost?' &#9889;':''}${isV2?`<small class="player-hearts">♡ ${player.hearts}</small>`:''}</strong></div>`).join('')||'<p class="empty-roster">Aguardando alunos</p>';if(snapshot.ends_at){const seconds=Math.max(0,Math.ceil((new Date(snapshot.ends_at)-Date.now())/1000));clock.textContent=`${Math.floor(seconds/60)}:${String(seconds%60).padStart(2,'0')}`}else clock.textContent=`${snapshot.duration}:00`;});syncTimer=setInterval(()=>socket.emit('sync'),500);}
  const fillInput=document.getElementById('player-fill-color'), borderInput=document.getElementById('player-border-color'), preview=document.getElementById('player-square-preview'), avatarChoice=document.getElementById('use-profile-avatar'), avatarPreview=document.getElementById('profile-avatar-preview');
  function updatePreview(){if(preview&&fillInput&&borderInput){preview.style.background=fillInput.value;preview.style.borderColor=borderInput.value;}if(avatarPreview&&avatarChoice)avatarPreview.hidden=!avatarChoice.checked;}
  fillInput?.addEventListener('input',updatePreview);borderInput?.addEventListener('input',updatePreview);avatarChoice?.addEventListener('change',updatePreview);updatePreview();
  document.addEventListener('keydown',event=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(event.key))event.preventDefault();keys.add(event.key.toLowerCase());});
  document.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
- function draw(now){if(!canvas||!ctx||state.status==='finished')return;requestAnimationFrame(draw);ctx.clearRect(0,0,900,600);ctx.fillStyle='#17283c';ctx.fillRect(0,0,900,600);ctx.strokeStyle='rgba(155,190,220,.09)';for(let x=0;x<900;x+=45){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,600);ctx.stroke();}for(let y=0;y<600;y+=45){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(900,y);ctx.stroke();}
-  (state.crystals||[]).forEach(crystal=>{const x=crystal.x*9,y=crystal.y*6;ctx.save();ctx.translate(x,y);ctx.rotate(Math.PI/4);ctx.fillStyle='#7ef9ff';ctx.shadowColor='#2de2e6';ctx.shadowBlur=17;ctx.fillRect(-8,-8,16,16);ctx.restore();});
-  if(state.lightning){const x=state.lightning.x*9,y=state.lightning.y*6,scaleX=900/canvas.clientWidth,scaleY=600/canvas.clientHeight;ctx.beginPath();ctx.moveTo(x-3*scaleX,y-10*scaleY);ctx.lineTo(x+5*scaleX,y-2*scaleY);ctx.lineTo(x+1*scaleX,y-2*scaleY);ctx.lineTo(x+4*scaleX,y+10*scaleY);ctx.lineTo(x-5*scaleX,y+1*scaleY);ctx.lineTo(x-1*scaleX,y+1*scaleY);ctx.closePath();ctx.fillStyle='#ffd43b';ctx.strokeStyle='#fff3a3';ctx.lineWidth=2*scaleX;ctx.shadowColor='#ffc107';ctx.shadowBlur=18*scaleX;ctx.fill();ctx.stroke();ctx.shadowBlur=0;}
-  const sizeX=20*900/canvas.clientWidth,sizeY=20*600/canvas.clientHeight,border=2*900/canvas.clientWidth;
-  state.players.forEach(player=>{const x=player.x*9,y=player.y*6,left=x-sizeX/2,top=y-sizeY/2;ctx.fillStyle=player.color;ctx.fillRect(left,top,sizeX,sizeY);if(player.avatar_url){const image=avatarImage(player.avatar_url);if(image.complete&&image.naturalWidth){ctx.save();ctx.beginPath();ctx.rect(left,top,sizeX,sizeY);ctx.clip();ctx.drawImage(image,left,top,sizeX,sizeY);ctx.restore();}}ctx.strokeStyle=player.border_color;ctx.lineWidth=border;ctx.strokeRect(left+border/2,top+border/2,sizeX-border,sizeY-border);if(!isTeacher&&player.student_id===myId&&state.status==='playing'&&now-lastMove>90){const dx=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0),dy=(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0);if(dx||dy){const magnitude=Math.hypot(dx,dy)||1,stepSize=player.speed_boost?3.4:1.7;socket?.emit('move',{x:player.x+dx/magnitude*stepSize,y:player.y+dy/magnitude*stepSize});lastMove=now;}}});
+ const viewWidth=100,viewHeight=100;
+ function cameraPosition(){
+  const width=state.world?.width||100,height=state.world?.height||100;
+  const player=state.players.find(item=>item.student_id===myId);
+  const centerX=player?player.x:width/2,centerY=player?player.y:height/2;
+  return {x:Math.max(0,Math.min(width-viewWidth,centerX-viewWidth/2)),y:Math.max(0,Math.min(height-viewHeight,centerY-viewHeight/2))};
+ }
+ function draw(now){
+  if(!canvas||!ctx||state.status==='finished')return;
+  requestAnimationFrame(draw);
+  const camera=cameraPosition();
+  ctx.clearRect(0,0,900,600);ctx.fillStyle='#17283c';ctx.fillRect(0,0,900,600);
+  ctx.strokeStyle='rgba(155,190,220,.09)';
+  for(let x=0;x<900;x+=45){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,600);ctx.stroke();}
+  for(let y=0;y<600;y+=45){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(900,y);ctx.stroke();}
+  ctx.strokeStyle='#91a9c1';ctx.lineWidth=4;ctx.strokeRect(-camera.x*9,-camera.y*6,state.world.width*9,state.world.height*6);
+  (state.crystals||[]).forEach(crystal=>{
+   const x=(crystal.x-camera.x)*9,y=(crystal.y-camera.y)*6;
+   ctx.save();ctx.translate(x,y);ctx.rotate(Math.PI/4);ctx.fillStyle='#7ef9ff';ctx.shadowColor='#2de2e6';ctx.shadowBlur=17;ctx.fillRect(-8,-8,16,16);ctx.restore();
+  });
+  if(state.lightning){
+   const x=(state.lightning.x-camera.x)*9,y=(state.lightning.y-camera.y)*6;
+   ctx.beginPath();ctx.moveTo(x-3,y-10);ctx.lineTo(x+5,y-2);ctx.lineTo(x+1,y-2);ctx.lineTo(x+4,y+10);ctx.lineTo(x-5,y+1);ctx.lineTo(x-1,y+1);ctx.closePath();ctx.fillStyle='#ffd43b';ctx.strokeStyle='#fff3a3';ctx.lineWidth=2;ctx.shadowColor='#ffc107';ctx.shadowBlur=18;ctx.fill();ctx.stroke();ctx.shadowBlur=0;
+  }
+  (state.projectiles||[]).forEach(projectile=>{
+   const x=(projectile.x-camera.x)*9,y=(projectile.y-camera.y)*6;
+   ctx.beginPath();ctx.arc(x,y,7,0,Math.PI*2);ctx.fillStyle='#fff8a5';ctx.shadowColor='#fff';ctx.shadowBlur=18;ctx.fill();ctx.shadowBlur=0;
+  });
+  const size=30,border=3;
+  state.players.forEach(player=>{
+   const x=(player.x-camera.x)*9,y=(player.y-camera.y)*6,left=x-size/2,top=y-size/2;
+   ctx.fillStyle=player.color;ctx.fillRect(left,top,size,size);
+   if(player.avatar_url){const image=avatarImage(player.avatar_url);if(image.complete&&image.naturalWidth){ctx.save();ctx.beginPath();ctx.rect(left,top,size,size);ctx.clip();ctx.drawImage(image,left,top,size,size);ctx.restore();}}
+   ctx.strokeStyle=player.border_color;ctx.lineWidth=border;ctx.strokeRect(left+border/2,top+border/2,size-border,size-border);
+   if(isV2){ctx.fillStyle='#ff5364';ctx.font='bold 14px sans-serif';ctx.textAlign='center';ctx.fillText('♥'.repeat(player.hearts),x,top-5);}
+   if(!isTeacher&&player.student_id===myId&&state.status==='playing'&&now-lastMove>90){
+    const dx=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0);
+    const dy=(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0);
+    if(dx||dy){const magnitude=Math.hypot(dx,dy)||1,stepSize=player.speed_boost?3.4:1.7;socket?.emit('move',{x:player.x+dx/magnitude*stepSize,y:player.y+dy/magnitude*stepSize});lastMove=now;}
+   }
+  });
  }
  const avatarImages=new Map();
  function avatarImage(url){if(!avatarImages.has(url)){const image=new Image();image.src=url;avatarImages.set(url,image);}return avatarImages.get(url);}
+ canvas?.addEventListener('pointerdown',event=>{
+  if(!isV2||isTeacher||state.status!=='playing'||!socket)return;
+  const rect=canvas.getBoundingClientRect(),camera=cameraPosition();
+  socket.emit('fire',{
+   x:camera.x+(event.clientX-rect.left)/rect.width*viewWidth,
+   y:camera.y+(event.clientY-rect.top)/rect.height*viewHeight
+  });
+ });
  if(canvas)requestAnimationFrame(draw);
  document.querySelectorAll('.crystal-card-choice').forEach(button=>button.addEventListener('click',event=>{event.preventDefault();button.classList.add('card-disappearing');setTimeout(()=>button.form.submit(),650);}));
 })();

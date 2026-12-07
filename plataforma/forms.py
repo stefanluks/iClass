@@ -15,6 +15,7 @@ from .models import (
     CardInstance,
     CardPack,
     Classroom,
+    CRYSTAL_HUNTERS_V2,
     Profile,
     ShopItem,
     SpecialEvent,
@@ -173,19 +174,25 @@ class SpecialEventForm(forms.ModelForm):
         self.fields["game_type"].choices = (
             ("", "Evento de entrega"),
             ("crystal_rush", "Minigame: Caça aos cristais"),
+            (CRYSTAL_HUNTERS_V2, "Minigame: Caçadores de cristais v2"),
             ("board_party", "Minigame: Placa Party (carta A)"),
-            ("kahoot_live", "Quiz ao vivo (carta B)"),
+            ("kahoot_live", "Quiz ao vivo"),
             ("pico_park", "Minigame cooperativo: Pico Park (carta A)"),
+        )
+        self.fields["entry_card_rarity"].label = "Carta para entrar no minigame"
+        self.fields["entry_card_rarity"].help_text = (
+            "Escolha a raridade exigida ou Sem carta."
         )
 
     class Meta:
         model = SpecialEvent
-        fields = ("title", "description", "max_points", "game_type")
+        fields = ("title", "description", "max_points", "game_type", "entry_card_rarity")
         labels = {
             "title": "Título",
             "description": "Descrição",
             "max_points": "Pontuação máxima",
             "game_type": "Tipo de evento",
+            "entry_card_rarity": "Carta para entrar no minigame",
         }
         widgets = {
             "description": forms.Textarea(attrs={"rows": 5}),

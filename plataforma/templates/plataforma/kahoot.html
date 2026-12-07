@@ -5,7 +5,7 @@
 <main class="kahoot-page" id="kahoot-page">
   <a class="back-link" href="{% url 'home' %}">&larr; Voltar ao início</a>
   <header class="panel kahoot-header">
-    <div class="eyebrow">EVENTO · QUIZ AO VIVO · CARTA B</div>
+    <div class="eyebrow">EVENTO · QUIZ AO VIVO · {% if event.entry_card_rarity %}CARTA {{ event.entry_card_rarity }}{% else %}SEM CARTA{% endif %}</div>
     <h1>{{ event.title }}</h1><p>{{ event.description }}</p>
   </header>
 
@@ -31,8 +31,9 @@
     </section>
   {% elif player is None and game.status == 'lobby' %}
     <section class="panel kahoot-join">
-      <h2>Escolha uma carta B para entrar</h2>
-      <div class="kahoot-cards">
+      <h2>{% if needs_card %}Escolha uma carta {{ event.entry_card_rarity }} para entrar{% else %}Entre no quiz sem carta{% endif %}</h2>
+      {% if not needs_card %}<form method="post" action="{% url 'kahoot_join' event.pk %}">{% csrf_token %}<button class="button button-gold">Participar sem carta</button></form>{% endif %}
+      <div class="kahoot-cards" {% if not needs_card %}hidden{% endif %}>
         {% for card in cards %}
           <form method="post" action="{% url 'kahoot_join' event.pk %}">
             {% csrf_token %}<input type="hidden" name="card" value="{{ card.pk }}">
@@ -42,10 +43,10 @@
                 {% elif card.definition.image %}<img src="{% static card.definition.image %}" alt="">
                 {% else %}<span class="stake-fallback">{{ card.definition.name }}</span>{% endif %}
               </span>
-              <strong>{{ card.definition.name }}</strong><span class="crystal-rarity">RARIDADE B</span>
+              <strong>{{ card.definition.name }}</strong><span class="crystal-rarity">RARIDADE {{ event.entry_card_rarity }}</span>
             </button>
           </form>
-        {% empty %}<p>Você não possui cartas B disponíveis.</p>{% endfor %}
+        {% empty %}<p>Você não possui cartas {{ event.entry_card_rarity }} disponíveis.</p>{% endfor %}
       </div>
     </section>
   {% elif player is None and game.status != 'finished' %}

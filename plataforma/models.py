@@ -7,6 +7,10 @@ from django.db import models
 from django.db.models import Q
 
 
+CRYSTAL_HUNTERS_V2 = "crystal_hunters_v2"
+CRYSTAL_GAME_TYPES = ("crystal_rush", CRYSTAL_HUNTERS_V2)
+
+
 def submission_upload_path(instance, filename):
     extension = Path(filename).suffix.lower()
     return (
@@ -135,6 +139,12 @@ class SpecialEvent(models.Model):
     description = models.TextField()
     max_points = models.PositiveIntegerField(default=10)
     game_type = models.CharField(max_length=24, blank=True, default="")
+    entry_card_rarity = models.CharField(
+        max_length=2,
+        choices=(("", "Sem carta"), ("C", "C"), ("B", "B"), ("A", "A"), ("S", "S"), ("S+", "S+")),
+        blank=True,
+        default="",
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -199,7 +209,7 @@ class KahootQuestion(models.Model):
 class KahootPlayer(models.Model):
     game = models.ForeignKey(KahootGame, on_delete=models.CASCADE, related_name="players")
     student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    card = models.OneToOneField("CardInstance", on_delete=models.PROTECT)
+    card = models.OneToOneField("CardInstance", on_delete=models.PROTECT, null=True, blank=True)
     score = models.PositiveIntegerField(default=0)
     last_answer = models.PositiveSmallIntegerField(null=True, blank=True)
 
@@ -270,10 +280,11 @@ class CrystalGame(models.Model):
 class CrystalGamePlayer(models.Model):
     game = models.ForeignKey(CrystalGame, on_delete=models.CASCADE, related_name="players")
     student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    card = models.OneToOneField("CardInstance", on_delete=models.PROTECT)
+    card = models.OneToOneField("CardInstance", on_delete=models.PROTECT, null=True, blank=True)
     color = models.CharField(max_length=7)
     border_color = models.CharField(max_length=7, default="#17283c")
     use_profile_avatar = models.BooleanField(default=False)
+    hearts = models.PositiveSmallIntegerField(default=3)
     x = models.FloatField(default=0)
     y = models.FloatField(default=0)
     score = models.PositiveIntegerField(default=0)

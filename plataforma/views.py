@@ -4,6 +4,7 @@ import re
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
+from asgiref.sync import async_to_sync
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
@@ -39,6 +40,8 @@ from .models import (
     BoardPartyPlayer,
     CardDefinition,
     CardInstance,
+    CRYSTAL_GAME_TYPES,
+    CRYSTAL_HUNTERS_V2,
     CrystalGame,
     CrystalGamePlayer,
     KahootGame,
@@ -450,7 +453,7 @@ def special_event_detail(request, event_id):
     if not teacher_view and not student_view:
         raise PermissionDenied
 
-    if event.game_type == "crystal_rush":
+    if event.game_type in CRYSTAL_GAME_TYPES:
         return redirect("crystal_game_lobby", event_id=event.pk)
     if event.game_type == "board_party":
         return redirect("board_party_lobby", event_id=event.pk)
@@ -481,9 +484,9 @@ def _crystal_game(event):
     return CrystalGame.objects.get_or_create(event=event)[0]
 
 
-def _crystal_available_cards(student):
+def _crystal_available_cards(student, rarity):
     return CardInstance.objects.filter(
-        owner=student, is_sold=False, definition__rarity=CardDefinition.Rarity.C
+        owner=student, is_sold=False, definition__rarity=rarity
     ).exclude(
         offers_made__status=TradingOffer.Status.PENDING
     ).exclude(
@@ -497,7 +500,9 @@ def _crystal_card_session_key(event_id):
 
 @login_required
 def crystal_game_lobby(request, event_id):
-    event = get_object_or_404(SpecialEvent, pk=event_id, game_type="crystal_rush")
+    event = get_object_or_404(
+        SpecialEvent, pk=event_id, game_type__in=CRYSTAL_GAME_TYPES
+    )
     teacher_view = event.teacher_id == request.user.pk and (
         request.user.is_staff or has_role(request.user, Profile.Role.TEACHER)
     )
@@ -518,15 +523,20 @@ def crystal_game_lobby(request, event_id):
     selected_card = None
     cards = []
     if student_view and player is None and game.status == CrystalGame.Status.LOBBY:
-        pending_id = request.session.get(_crystal_card_session_key(event.pk))
-        if pending_id:
-            selected_card = _crystal_available_cards(request.user).filter(pk=pending_id).first()
-        if selected_card:
+        if not event.entry_card_rarity:
             step = "colors"
         else:
-            request.session.pop(_crystal_card_session_key(event.pk), None)
-            step = "card"
-            cards = _crystal_available_cards(request.user)
+            pending_id = request.session.get(_crystal_card_session_key(event.pk))
+            if pending_id:
+                selected_card = _crystal_available_cards(
+                    request.user, event.entry_card_rarity
+                ).filter(pk=pending_id).first()
+            if selected_card:
+                step = "colors"
+            else:
+                request.session.pop(_crystal_card_session_key(event.pk), None)
+                step = "card"
+                cards = _crystal_available_cards(request.user, event.entry_card_rarity)
     elif student_view and player is None and game.status != CrystalGame.Status.FINISHED:
         step = "closed"
 
@@ -546,17 +556,24 @@ def crystal_game_lobby(request, event_id):
 @student_required
 @require_POST
 def crystal_game_choose_card(request, event_id):
-    event = get_object_or_404(SpecialEvent, pk=event_id, game_type="crystal_rush", is_active=True)
+    event = get_object_or_404(
+        SpecialEvent,
+        pk=event_id,
+        game_type__in=CRYSTAL_GAME_TYPES,
+        is_active=True,
+    )
     if not event.teacher.classrooms.filter(is_active=True, enrollments__student=request.user).exists():
         raise PermissionDenied
     game = _crystal_game(event)
+    if not event.entry_card_rarity:
+        return redirect("crystal_game_lobby", event_id=event.pk)
     if game.status != CrystalGame.Status.LOBBY:
         messages.error(request, "As entradas para a partida foram fechadas.")
         return redirect("crystal_game_lobby", event_id=event.pk)
     if game.players.filter(student=request.user).exists():
         return redirect("crystal_game_lobby", event_id=event.pk)
     card = get_object_or_404(
-        _crystal_available_cards(request.user),
+        _crystal_available_cards(request.user, event.entry_card_rarity),
         pk=request.POST.get("card"),
     )
     request.session[_crystal_card_session_key(event.pk)] = card.pk
@@ -566,13 +583,20 @@ def crystal_game_choose_card(request, event_id):
 @student_required
 @require_POST
 def crystal_game_join(request, event_id):
-    event = get_object_or_404(SpecialEvent, pk=event_id, game_type="crystal_rush", is_active=True)
+    event = get_object_or_404(
+        SpecialEvent,
+        pk=event_id,
+        game_type__in=CRYSTAL_GAME_TYPES,
+        is_active=True,
+    )
     if not event.teacher.classrooms.filter(is_active=True, enrollments__student=request.user).exists():
         raise PermissionDenied
     game = _crystal_game(event)
     session_key = _crystal_card_session_key(event.pk)
-    card_id = request.session.get(session_key)
-    if not card_id or str(request.POST.get("card")) != str(card_id):
+    card_id = request.session.get(session_key) if event.entry_card_rarity else None
+    if event.entry_card_rarity and (
+        not card_id or str(request.POST.get("card")) != str(card_id)
+    ):
         messages.error(request, "Escolha uma carta antes de personalizar o quadrado.")
         return redirect("crystal_game_lobby", event_id=event.pk)
     if game.status != CrystalGame.Status.LOBBY:
@@ -594,9 +618,13 @@ def crystal_game_join(request, event_id):
             game = CrystalGame.objects.select_for_update().get(pk=game.pk)
             if game.status != CrystalGame.Status.LOBBY:
                 raise ValueError("Lobby closed")
-            card = _crystal_available_cards(request.user).select_for_update().get(pk=card_id)
-            card.is_sold = True
-            card.save(update_fields=("is_sold",))
+            card = None
+            if event.entry_card_rarity:
+                card = _crystal_available_cards(
+                    request.user, event.entry_card_rarity
+                ).select_for_update().get(pk=card_id)
+                card.is_sold = True
+                card.save(update_fields=("is_sold",))
             CrystalGamePlayer.objects.create(
                 game=game,
                 student=request.user,
@@ -616,7 +644,12 @@ def crystal_game_join(request, event_id):
 @teacher_required
 @require_POST
 def crystal_game_duration(request, event_id):
-    event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user, game_type="crystal_rush")
+    event = get_object_or_404(
+        SpecialEvent,
+        pk=event_id,
+        teacher=request.user,
+        game_type__in=CRYSTAL_GAME_TYPES,
+    )
     game = _crystal_game(event)
     try:
         duration = int(request.POST.get("duration", ""))
@@ -637,31 +670,95 @@ def crystal_game_start(request, event_id):
     import random
     from datetime import timedelta
     from django.utils import timezone
-    event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user, game_type="crystal_rush", is_active=True)
+    from .game_socket import _crystal_player_payload
+
+    event = get_object_or_404(
+        SpecialEvent,
+        pk=event_id,
+        teacher=request.user,
+        game_type__in=CRYSTAL_GAME_TYPES,
+        is_active=True,
+    )
     game = _crystal_game(event)
     started = False
+    runtime_players = []
+    world_width = 300 if event.game_type == CRYSTAL_HUNTERS_V2 else 100
+    world_height = 200 if event.game_type == CRYSTAL_HUNTERS_V2 else 100
     with transaction.atomic():
         game = CrystalGame.objects.select_for_update().get(pk=game.pk)
         if game.status == CrystalGame.Status.LOBBY and game.players.count() >= 2:
             game.status = CrystalGame.Status.PLAYING
             game.started_at = timezone.now()
             game.ends_at = game.started_at + timedelta(minutes=game.duration_minutes)
-            game.crystals = [{"id": i, "x": random.randint(3, 97), "y": random.randint(3, 97)} for i in range(100)]
-            game.lightning = {"id": "lightning", "x": random.randint(5, 95), "y": random.randint(5, 95)}
+            game.crystals = [
+                {"id": i, "x": random.randint(3, world_width - 3), "y": random.randint(3, world_height - 3)}
+                for i in range(100)
+            ]
+            game.lightning = {
+                "id": "lightning",
+                "x": random.randint(5, world_width - 5),
+                "y": random.randint(5, world_height - 5),
+            }
             game.next_crystal_at = game.started_at + timedelta(seconds=3)
             game.next_lightning_at = game.started_at + timedelta(seconds=15)
             game.save(update_fields=("status", "started_at", "ends_at", "crystals", "lightning", "next_crystal_at", "next_lightning_at"))
             for player in game.players.all():
-                player.x, player.y = random.uniform(5, 95), random.uniform(5, 95)
+                player.x = random.uniform(5, world_width - 5)
+                player.y = random.uniform(5, world_height - 5)
                 player.score = 0
+                player.hearts = 3
                 player.speed_boost = False
                 player.speed_boost_until = None
-                player.save(update_fields=("x", "y", "score", "speed_boost", "speed_boost_until"))
+                player.save(update_fields=("x", "y", "score", "hearts", "speed_boost", "speed_boost_until"))
+            runtime_players = [
+                _crystal_player_payload(player)
+                for player in game.players.select_related("student__profile")
+            ]
             started = True
     if started:
+        from .game_socket import initialize_crystal_runtime
+        initialize_crystal_runtime(
+            game.pk,
+            game.duration_minutes,
+            game.ends_at,
+            event.max_points,
+            runtime_players,
+            game_type=event.game_type,
+            crystals=game.crystals,
+            lightning=game.lightning,
+            next_crystal_at=game.next_crystal_at,
+            next_lightning_at=game.next_lightning_at,
+        )
         messages.success(request, "Partida iniciada!")
     else:
         messages.error(request, "Precisa haver pelo menos dois alunos no lobby para iniciar.")
+    return redirect("crystal_game_lobby", event_id=event.pk)
+
+
+@teacher_required
+@require_POST
+def crystal_game_restart(request, event_id):
+    event = get_object_or_404(
+        SpecialEvent,
+        pk=event_id,
+        teacher=request.user,
+        game_type__in=CRYSTAL_GAME_TYPES,
+        is_active=True,
+    )
+    game = _crystal_game(event)
+    from .game_socket import reset_crystal_runtime
+
+    finished = async_to_sync(reset_crystal_runtime)(game.pk)
+    if finished:
+        messages.success(
+            request,
+            "A partida foi reiniciada. Os pontos da partida concluída foram mantidos.",
+        )
+    else:
+        messages.success(
+            request,
+            "A partida foi interrompida e reiniciada sem distribuir pontos.",
+        )
     return redirect("crystal_game_lobby", event_id=event.pk)
 
 
@@ -774,10 +871,13 @@ def kahoot_lobby(request, event_id):
     teacher, student = _party_event_access(request, event, "kahoot_live")
     game, _ = KahootGame.objects.get_or_create(event=event)
     player = game.players.filter(student=request.user).first() if student else None
-    cards = _event_game_cards(request.user, CardDefinition.Rarity.B) if student and player is None and game.status == KahootGame.Status.LOBBY else []
+    needs_card = bool(event.entry_card_rarity)
+    cards = _event_game_cards(request.user, event.entry_card_rarity) if (
+        student and player is None and game.status == KahootGame.Status.LOBBY and needs_card
+    ) else []
     return render(request, "plataforma/kahoot.html", {
         "event": event, "game": game, "is_teacher": teacher, "player": player,
-        "cards": cards, "questions": event.kahoot_questions.all(),
+        "cards": cards, "needs_card": needs_card, "questions": event.kahoot_questions.all(),
         "players": game.players.select_related("student").order_by("-score", "student__username"),
     })
 
@@ -795,9 +895,13 @@ def kahoot_join(request, event_id):
             game = KahootGame.objects.select_for_update().get(pk=game.pk)
             if game.status != KahootGame.Status.LOBBY:
                 raise ValueError
-            card = _event_game_cards(request.user, CardDefinition.Rarity.B).select_for_update().get(pk=request.POST.get("card"))
-            card.is_sold = True
-            card.save(update_fields=("is_sold",))
+            card = None
+            if event.entry_card_rarity:
+                card = _event_game_cards(
+                    request.user, event.entry_card_rarity
+                ).select_for_update().get(pk=request.POST.get("card"))
+                card.is_sold = True
+                card.save(update_fields=("is_sold",))
             KahootPlayer.objects.create(game=game, student=request.user, card=card)
     except (IntegrityError, CardInstance.DoesNotExist, ValueError):
         messages.error(request, "Não foi possível reservar essa carta para o quiz.")

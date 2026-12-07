@@ -13,12 +13,13 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
 from django.db import transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.templatetags.static import static
 from django.utils import timezone
 
 from .models import (
     BoardPartyGame, BoardPartyPlayer, CrystalGame, CrystalGamePlayer,
+    CRYSTAL_GAME_TYPES, CRYSTAL_HUNTERS_V2,
     KahootGame, KahootPlayer, KahootQuestion, Profile, SpecialEvent,
     PicoParkGame, PicoParkGroup, PicoParkPlayer,
 )
@@ -36,6 +37,7 @@ MAX_CRYSTALS_ON_MAP = 100
 CRYSTAL_BROADCAST_INTERVAL = 0.1
 LIGHTNING_SPAWN_INTERVAL = timedelta(seconds=15)
 PICO_BROADCAST_INTERVAL = 0.125
+_UNSET = object()
 
 
 def _pico_initial_state(phase, player_ids):
@@ -89,42 +91,123 @@ def _pico_initial_state(phase, player_ids):
     }
 
 
-def _random_crystal():
-    return {"id": uuid.uuid4().hex, "x": random.randint(3, 97), "y": random.randint(3, 97)}
+def _random_crystal(width=100, height=100):
+    return {
+        "id": uuid.uuid4().hex,
+        "x": random.randint(3, width - 3),
+        "y": random.randint(3, height - 3),
+    }
 
 
-def initialize_crystal_runtime(game_id, duration, ends_at, winner_points, players):
+def _crystal_player_payload(player):
+    profile = player.student.profile
+    avatar_url = None
+    if player.use_profile_avatar:
+        if profile.avatar == "custom" and profile.custom_avatar:
+            avatar_url = profile.custom_avatar.url
+        elif profile.avatar != "custom":
+            avatar_url = static(f"assets/avatars/avatar-{profile.avatar}.png")
+    return {
+        "student_id": player.student_id,
+        "student__username": player.student.username,
+        "color": player.color,
+        "border_color": player.border_color,
+        "x": player.x,
+        "y": player.y,
+        "score": player.score,
+        "hearts": player.hearts,
+        "speed_boost": player.speed_boost,
+        "avatar_url": avatar_url,
+    }
+
+
+def initialize_crystal_runtime(
+    game_id,
+    duration,
+    ends_at,
+    winner_points,
+    players,
+    crystals=None,
+    lightning=_UNSET,
+    next_crystal_at=None,
+    next_lightning_at=None,
+    game_type="crystal_rush",
+):
     now = timezone.now()
+    world_width = 300 if game_type == CRYSTAL_HUNTERS_V2 else 100
+    world_height = 200 if game_type == CRYSTAL_HUNTERS_V2 else 100
     crystal_runtime[game_id] = {
         "status": CrystalGame.Status.PLAYING,
+        "game_type": game_type,
+        "world_width": world_width,
+        "world_height": world_height,
         "duration": duration,
         "ends_at": ends_at,
         "winner_id": None,
         "winner_points": winner_points,
-        "crystals": [_random_crystal() for _ in range(MAX_CRYSTALS_ON_MAP)],
-        "lightning": {"id": "lightning", "x": random.randint(5, 95), "y": random.randint(5, 95)},
+        "crystals": copy.deepcopy(crystals) if crystals is not None else [
+            _random_crystal(world_width, world_height) for _ in range(MAX_CRYSTALS_ON_MAP)
+        ],
+        "lightning": copy.deepcopy(lightning) if lightning is not _UNSET else {
+            "id": "lightning", "x": random.randint(5, 95), "y": random.randint(5, 95)
+        },
         "players": {player["student_id"]: {
             **player,
-            "x": random.uniform(5, 95),
-            "y": random.uniform(5, 95),
-            "score": 0,
-            "speed_boost": False,
-            "speed_boost_until": None,
+            "x": player.get("x", random.uniform(5, world_width - 5)),
+            "y": player.get("y", random.uniform(5, world_height - 5)),
+            "score": player.get("score", 0),
+            "hearts": player.get("hearts", 3),
+            "speed_boost": player.get("speed_boost", False),
+            "speed_boost_until": player.get("speed_boost_until"),
         } for player in players},
-        "next_crystal_at": now + CRYSTAL_SPAWN_INTERVAL,
-        "next_lightning_at": now + LIGHTNING_SPAWN_INTERVAL,
+        "projectiles": [],
+        "last_shot_at": {},
+        "next_crystal_at": next_crystal_at or now + CRYSTAL_SPAWN_INTERVAL,
+        "next_lightning_at": next_lightning_at or now + LIGHTNING_SPAWN_INTERVAL,
         "result_saved": False,
     }
     crystal_locks[game_id] = asyncio.Lock()
+
+
+@sync_to_async
+def _crystal_runtime_data(game_id):
+    game = CrystalGame.objects.select_related("event").get(pk=game_id)
+    if game.status != CrystalGame.Status.PLAYING:
+        return None
+    return {
+        "duration": game.duration_minutes,
+        "ends_at": game.ends_at,
+        "winner_points": game.event.max_points,
+        "game_type": game.event.game_type,
+        "players": [
+            _crystal_player_payload(player)
+            for player in game.players.select_related("student__profile")
+        ],
+        "crystals": game.crystals,
+        "lightning": game.lightning,
+        "next_crystal_at": game.next_crystal_at,
+        "next_lightning_at": game.next_lightning_at,
+    }
+
+
+async def _ensure_crystal_runtime(game_id):
+    if game_id in crystal_runtime:
+        return
+    game = await _crystal_runtime_data(game_id)
+    if game and game_id not in crystal_runtime:
+        initialize_crystal_runtime(game_id, **game)
 
 
 def _crystal_snapshot(game_id):
     game = crystal_runtime[game_id]
     return {
         "status": game["status"], "duration": game["duration"],
+        "game_type": game["game_type"],
+        "world": {"width": game["world_width"], "height": game["world_height"]},
         "ends_at": game["ends_at"].isoformat() if game["ends_at"] else None,
         "winner_id": game["winner_id"], "winner_points": game["winner_points"],
         "crystals": game["crystals"], "lightning": game["lightning"],
+        "projectiles": game["projectiles"],
         "players": [
             {key: value for key, value in player.items() if key != "speed_boost_until"}
             for player in game["players"].values()
@@ -180,12 +263,16 @@ def _authorize(cookie, game_id, game_type="crystal_rush"):
     if not user:
         return None
     game = None
-    if game_type == "crystal_rush":
-        game = CrystalGame.objects.select_related("event").filter(pk=game_id, event__is_active=True).first()
+    if game_type in CRYSTAL_GAME_TYPES:
+        game = CrystalGame.objects.select_related("event").filter(
+            pk=game_id, event__is_active=True, event__game_type=game_type
+        ).first()
         if not game:
             return None
         event = game.event
-        player = CrystalGamePlayer.objects.filter(game=game, student=user, card__is_sold=True).exists()
+        player = CrystalGamePlayer.objects.filter(
+            game=game, student=user
+        ).filter(Q(card__isnull=True) | Q(card__is_sold=True)).exists()
         game_status = game.status
     elif game_type == "board_party":
         game = BoardPartyGame.objects.select_related("event").filter(pk=game_id, event__is_active=True).first()
@@ -199,7 +286,9 @@ def _authorize(cookie, game_id, game_type="crystal_rush"):
         if not game:
             return None
         event = game.event
-        player = KahootPlayer.objects.filter(game=game, student=user, card__is_sold=True).exists()
+        player = KahootPlayer.objects.filter(
+            game=game, student=user
+        ).filter(Q(card__isnull=True) | Q(card__is_sold=True)).exists()
         game_status = game.status
     elif game_type == "pico_park":
         game = PicoParkGame.objects.select_related("event").filter(pk=game_id, event__is_active=True).first()
@@ -242,34 +331,24 @@ def _game_state(game_id):
             game.lightning = {"id": "lightning", "x": random.randint(5, 95), "y": random.randint(5, 95)}
             game.next_lightning_at = now + LIGHTNING_SPAWN_INTERVAL
             game.save(update_fields=("lightning", "next_lightning_at"))
-        players = []
-        for player in game.players.select_related("student__profile"):
-            profile = player.student.profile
-            avatar_url = None
-            if player.use_profile_avatar:
-                if profile.avatar == "custom" and profile.custom_avatar:
-                    avatar_url = profile.custom_avatar.url
-                elif profile.avatar != "custom":
-                    avatar_url = static(f"assets/avatars/avatar-{profile.avatar}.png")
-            players.append({
-                "student_id": player.student_id,
-                "student__username": player.student.username,
-                "color": player.color,
-                "border_color": player.border_color,
-                "x": player.x,
-                "y": player.y,
-                "score": player.score,
-                "speed_boost": player.speed_boost,
-                "avatar_url": avatar_url,
-            })
+        players = [
+            _crystal_player_payload(player)
+            for player in game.players.select_related("student__profile")
+        ]
     return {
         "status": game.status,
+        "game_type": game.event.game_type,
+        "world": {
+            "width": 300 if game.event.game_type == CRYSTAL_HUNTERS_V2 else 100,
+            "height": 200 if game.event.game_type == CRYSTAL_HUNTERS_V2 else 100,
+        },
         "duration": game.duration_minutes,
         "ends_at": game.ends_at.isoformat() if game.ends_at else None,
         "winner_id": game.winner_id,
         "winner_points": game.event.max_points,
         "crystals": game.crystals,
         "lightning": game.lightning,
+        "projectiles": [],
         "players": players,
     }
 
@@ -302,6 +381,57 @@ def _save_crystal_winner(game_id, winner_id, winner_score):
                 )
 
 
+@sync_to_async
+def _reset_crystal_game_db(game_id):
+    with transaction.atomic():
+        game = CrystalGame.objects.select_for_update().get(pk=game_id)
+        had_finished = game.status == CrystalGame.Status.FINISHED
+        game.status = CrystalGame.Status.LOBBY
+        game.started_at = None
+        game.ends_at = None
+        game.winner_id = None
+        game.crystals = []
+        game.lightning = None
+        game.next_crystal_at = None
+        game.next_lightning_at = None
+        game.save(update_fields=(
+            "status", "started_at", "ends_at", "winner_id", "crystals",
+            "lightning", "next_crystal_at", "next_lightning_at",
+        ))
+        game.players.update(
+            x=0,
+            y=0,
+            score=0,
+            hearts=3,
+            speed_boost=False,
+            speed_boost_until=None,
+        )
+    return had_finished
+
+
+async def reset_crystal_runtime(game_id):
+    had_finished = await _reset_crystal_game_db(game_id)
+    task = crystal_tasks.pop(game_id, None)
+    if task and not task.done():
+        task_loop = task.get_loop()
+        current_loop = asyncio.get_running_loop()
+        if task_loop is current_loop:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        elif task_loop.is_running():
+            async def cancel_on_owner_loop():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+            future = asyncio.run_coroutine_threadsafe(cancel_on_owner_loop(), task_loop)
+            await asyncio.wrap_future(future)
+        else:
+            task.cancel()
+    crystal_runtime.pop(game_id, None)
+    crystal_locks.pop(game_id, None)
+    return had_finished
+
+
 async def _advance_crystal_game(game_id):
     saved_result = None
     async with crystal_locks[game_id]:
@@ -310,15 +440,55 @@ async def _advance_crystal_game(game_id):
             return _crystal_snapshot(game_id), False
         now = timezone.now()
         if now >= game["next_crystal_at"] and len(game["crystals"]) < MAX_CRYSTALS_ON_MAP:
-            game["crystals"].append(_random_crystal())
+            game["crystals"].append(
+                _random_crystal(game["world_width"], game["world_height"])
+            )
             game["next_crystal_at"] = now + CRYSTAL_SPAWN_INTERVAL
         if not game["lightning"] and now >= game["next_lightning_at"]:
             game["lightning"] = {
                 "id": "lightning",
-                "x": random.randint(5, 95),
-                "y": random.randint(5, 95),
+                "x": random.randint(5, game["world_width"] - 5),
+                "y": random.randint(5, game["world_height"] - 5),
             }
             game["next_lightning_at"] = now + LIGHTNING_SPAWN_INTERVAL
+        if game["game_type"] == CRYSTAL_HUNTERS_V2:
+            for projectile in list(game["projectiles"]):
+                projectile["x"] += projectile["vx"] * CRYSTAL_BROADCAST_INTERVAL
+                projectile["y"] += projectile["vy"] * CRYSTAL_BROADCAST_INTERVAL
+                projectile["distance"] += projectile["speed"] * CRYSTAL_BROADCAST_INTERVAL
+                target = next(
+                    (
+                        player for player in game["players"].values()
+                        if player["student_id"] != projectile["owner_id"]
+                        and math.hypot(
+                            player["x"] - projectile["x"],
+                            player["y"] - projectile["y"],
+                        ) <= 3.5
+                    ),
+                    None,
+                )
+                if target:
+                    target["hearts"] -= 1
+                    if target["hearts"] <= 0:
+                        drop_count = target["score"]
+                        death_x, death_y = target["x"], target["y"]
+                        target["score"] = 0
+                        target["hearts"] = 3
+                        target["x"] = random.uniform(5, game["world_width"] - 5)
+                        target["y"] = random.uniform(5, game["world_height"] - 5)
+                        for _ in range(drop_count):
+                            game["crystals"].append({
+                                "id": uuid.uuid4().hex,
+                                "x": death_x,
+                                "y": death_y,
+                            })
+                    game["projectiles"].remove(projectile)
+                elif (
+                    projectile["distance"] >= 85
+                    or not 0 <= projectile["x"] <= game["world_width"]
+                    or not 0 <= projectile["y"] <= game["world_height"]
+                ):
+                    game["projectiles"].remove(projectile)
         for player in game["players"].values():
             if player["speed_boost_until"] and player["speed_boost_until"] <= now:
                 player["speed_boost"] = False
@@ -341,7 +511,7 @@ async def _advance_crystal_game(game_id):
 
 
 async def _crystal_broadcast_loop(game_id):
-    room = f"crystal_rush-{game_id}"
+    room = f"{crystal_runtime[game_id]['game_type']}-{game_id}"
     try:
         while game_id in crystal_runtime:
             await asyncio.sleep(CRYSTAL_BROADCAST_INTERVAL)
@@ -350,7 +520,8 @@ async def _crystal_broadcast_loop(game_id):
             if not keep_running:
                 return
     finally:
-        crystal_tasks.pop(game_id, None)
+        if crystal_tasks.get(game_id) is asyncio.current_task():
+            crystal_tasks.pop(game_id, None)
 
 
 def _ensure_crystal_broadcast(game_id):
@@ -376,7 +547,10 @@ async def _move(game_id, user_id, data):
         player = game["players"].get(user_id)
         if game["status"] != CrystalGame.Status.PLAYING or now >= game["ends_at"] or not player:
             return False
-        x, y = max(0.0, min(100.0, x)), max(0.0, min(100.0, y))
+        x, y = (
+            max(0.0, min(game["world_width"], x)),
+            max(0.0, min(game["world_height"], y)),
+        )
         dx, dy = x - player["x"], y - player["y"]
         distance = math.hypot(dx, dy)
         if player["speed_boost_until"] and player["speed_boost_until"] <= now:
@@ -391,7 +565,9 @@ async def _move(game_id, user_id, data):
         for crystal in game["crystals"]:
             if math.hypot(crystal["x"] - x, crystal["y"] - y) <= 3.5:
                 player["score"] += 1
-                remaining_crystals.append(_random_crystal())
+                remaining_crystals.append(
+                    _random_crystal(game["world_width"], game["world_height"])
+                )
             else:
                 remaining_crystals.append(crystal)
         game["crystals"] = remaining_crystals
@@ -400,6 +576,46 @@ async def _move(game_id, user_id, data):
             player["speed_boost_until"] = now + timedelta(seconds=30)
             game["lightning"] = None
             game["next_lightning_at"] = now + LIGHTNING_SPAWN_INTERVAL
+        return True
+
+
+async def _fire(game_id, user_id, data):
+    if game_id not in crystal_runtime or not isinstance(data, dict):
+        return False
+    try:
+        target_x, target_y = float(data.get("x")), float(data.get("y"))
+    except (TypeError, ValueError):
+        return False
+    if not math.isfinite(target_x) or not math.isfinite(target_y):
+        return False
+    async with crystal_locks[game_id]:
+        game = crystal_runtime[game_id]
+        now = timezone.now()
+        player = game["players"].get(user_id)
+        if (
+            game["game_type"] != CRYSTAL_HUNTERS_V2
+            or game["status"] != CrystalGame.Status.PLAYING
+            or now >= game["ends_at"]
+            or not player
+            or time.monotonic() - game["last_shot_at"].get(user_id, 0) < 0.4
+        ):
+            return False
+        dx, dy = target_x - player["x"], target_y - player["y"]
+        distance = math.hypot(dx, dy)
+        if distance < 0.001:
+            return False
+        speed = 35
+        game["projectiles"].append({
+            "id": uuid.uuid4().hex,
+            "owner_id": user_id,
+            "x": player["x"],
+            "y": player["y"],
+            "vx": dx / distance * speed,
+            "vy": dy / distance * speed,
+            "speed": speed,
+            "distance": 0,
+        })
+        game["last_shot_at"][user_id] = time.monotonic()
         return True
 
 
@@ -415,6 +631,9 @@ async def connect(sid, environ, auth):
         return False
     await sio.save_session(sid, identity)
     await sio.enter_room(sid, identity["room"])
+    if game_type in CRYSTAL_GAME_TYPES:
+        await _ensure_crystal_runtime(game_id)
+        _ensure_crystal_broadcast(game_id)
     await sio.emit("state", await _state_for(identity), to=sid)
 
 
@@ -426,6 +645,9 @@ async def disconnect(sid, reason=None):
 @sio.event
 async def sync(sid):
     identity = await sio.get_session(sid)
+    if identity["game_type"] in CRYSTAL_GAME_TYPES:
+        await _ensure_crystal_runtime(identity["game_id"])
+        _ensure_crystal_broadcast(identity["game_id"])
     await sio.emit("state", await _state_for(identity), to=sid)
 
 
@@ -434,12 +656,36 @@ async def move(sid, data):
     identity = await sio.get_session(sid)
     if identity["teacher"] or not identity["player"] or not isinstance(data, dict):
         return
+    if identity["game_type"] in CRYSTAL_GAME_TYPES:
+        await _ensure_crystal_runtime(identity["game_id"])
+        _ensure_crystal_broadcast(identity["game_id"])
     now = time.monotonic()
     if now - last_actions.get(sid, 0) < 0.08:
         return
     last_actions[sid] = now
     if await _move(identity["game_id"], identity["user_id"], data):
-        await sio.emit("state", await _game_state(identity["game_id"]), room=identity["room"])
+        _ensure_crystal_broadcast(identity["game_id"])
+        await sio.emit("state", await _crystal_state(identity["game_id"]), room=identity["room"])
+
+
+@sio.event
+async def fire(sid, data):
+    identity = await sio.get_session(sid)
+    if (
+        identity["teacher"]
+        or not identity["player"]
+        or identity["game_type"] != CRYSTAL_HUNTERS_V2
+        or not isinstance(data, dict)
+    ):
+        return
+    await _ensure_crystal_runtime(identity["game_id"])
+    _ensure_crystal_broadcast(identity["game_id"])
+    if await _fire(identity["game_id"], identity["user_id"], data):
+        await sio.emit(
+            "state",
+            await _crystal_state(identity["game_id"]),
+            room=identity["room"],
+        )
 
 
 @sync_to_async
@@ -599,8 +845,8 @@ def _persist_pico_checkpoint(game_id, group_id, phase, attempts_used, status, st
 
 
 async def _state_for(identity):
-    if identity["game_type"] == "crystal_rush":
-        return await _game_state(identity["game_id"])
+    if identity["game_type"] in CRYSTAL_GAME_TYPES:
+        return await _crystal_state(identity["game_id"])
     if identity["game_type"] == "board_party":
         return await _board_state(identity["game_id"])
     if identity["game_type"] == "pico_park":
@@ -697,7 +943,9 @@ def _kahoot_answer(game_id, user_id, answer):
         game = KahootGame.objects.select_for_update().select_related("event").get(pk=game_id)
         if game.status != KahootGame.Status.PLAYING:
             return False
-        player = KahootPlayer.objects.select_for_update().filter(game=game, student_id=user_id, card__is_sold=True).first()
+        player = KahootPlayer.objects.select_for_update().filter(
+            game=game, student_id=user_id
+        ).filter(Q(card__isnull=True) | Q(card__is_sold=True)).first()
         question = game.event.kahoot_questions.all()[game.current_question]
         try:
             answer = int(answer)

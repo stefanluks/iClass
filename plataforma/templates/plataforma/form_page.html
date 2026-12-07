@@ -24,4 +24,16 @@
       <button class="button button-wide" type="submit">{{ submit_label|default:"Salvar" }}</button>
     </form>
   </section>
+  <script>
+    (() => {
+      const typeField = document.getElementById("id_game_type");
+      const rarityField = document.getElementById("id_entry_card_rarity")?.closest(".field");
+      if (!typeField || !rarityField) return;
+      const syncRarityField = () => {
+        rarityField.hidden = !["crystal_rush", "crystal_hunters_v2", "kahoot_live"].includes(typeField.value);
+      };
+      typeField.addEventListener("change", syncRarityField);
+      syncRarityField();
+    })();
+  </script>
 {% endblock %}
