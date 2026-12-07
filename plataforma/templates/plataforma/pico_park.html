@@ -1,0 +1,104 @@
+{% extends "plataforma/base.html" %}
+{% load static %}
+{% block title %}Pico Park | {{ event.title }}{% endblock %}
+{% block content %}
+<main class="pico-page" id="pico-page">
+  {% if step == 'card' %}
+    <section class="panel pico-entry">
+      <div class="eyebrow">EVENTO COOPERATIVO</div><h1>Escolha uma carta A para entrar</h1>
+      <div class="pico-cards">
+        {% for card in cards %}
+          <form method="post" action="{% url 'pico_park_choose_card' event.pk %}">
+            {% csrf_token %}<input type="hidden" name="card" value="{{ card.pk }}">
+            <button class="pico-card" type="submit" aria-label="Escolher {{ card.definition.name }}">
+              <span class="pico-card-art">{% if card.definition.uploaded_image %}<img src="{{ card.definition.uploaded_image.url }}" alt="">{% elif card.definition.image %}<img src="{% static card.definition.image %}" alt="">{% else %}<span>{{ card.definition.name }}</span>{% endif %}</span>
+              <strong>{{ card.definition.name }}</strong><small>RARIDADE A</small>
+            </button>
+          </form>
+        {% empty %}<p>Você não tem cartas A disponíveis.</p>{% endfor %}
+      </div>
+    </section>
+  {% elif step == 'colors' %}
+    <section class="panel pico-entry pico-color-entry">
+      <div class="eyebrow">CARTA A RESERVADA</div><h1>Escolha as cores do seu quadrado</h1>
+      <div class="pico-selected-card">{% if selected_card.definition.uploaded_image %}<img src="{{ selected_card.definition.uploaded_image.url }}" alt="{{ selected_card.definition.name }}">{% elif selected_card.definition.image %}<img src="{% static selected_card.definition.image %}" alt="{{ selected_card.definition.name }}">{% else %}<span>{{ selected_card.definition.name }}</span>{% endif %}<strong>{{ selected_card.definition.name }}</strong></div>
+      <form class="pico-colors" method="post" action="{% url 'pico_park_join' event.pk %}">
+        {% csrf_token %}<input type="hidden" name="card" value="{{ selected_card.pk }}">
+        <label>Preenchimento <input type="color" name="color" value="#f04ac8"></label>
+        <label>Borda <input type="color" name="border_color" value="#ffffff"></label>
+        <div id="pico-preview"><span></span></div><button class="button button-gold">Entrar no lobby</button>
+      </form>
+    </section>
+  {% elif step == 'closed' %}
+    <section class="panel pico-entry"><h1>As inscrições foram fechadas</h1><p>O professor já iniciou o jogo.</p></section>
+  {% else %}
+    <section id="pico-session" class="{% if game.status == 'playing' %}pico-fullscreen{% endif %}">
+      <header class="pico-heading"><a class="back-link" href="{% url 'home' %}">&larr; Início</a><div class="eyebrow">EVENTO COOPERATIVO · {{ event.title }}</div><h1>Pico Park</h1></header>
+      <div class="pico-layout">
+        <section class="panel pico-stage">
+          <div class="pico-stage-status" id="pico-status" role="status">{% if game.status == 'lobby' %}Aguardando o professor iniciar...{% else %}Conectando ao jogo...{% endif %}</div>
+          <div class="pico-canvas-wrap"><canvas id="pico-canvas" width="1000" height="600" aria-label="Fase cooperativa de plataforma"></canvas></div>
+          <div class="pico-controls" id="pico-controls">Use A/D ou as setas para andar e Espaço, W ou seta para cima para pular.</div>
+          {% if is_teacher and game.status == 'lobby' %}
+            <form method="post" action="{% url 'pico_park_start' event.pk %}" class="pico-start-form">{% csrf_token %}<button class="button button-gold">Sortear equipes e iniciar</button></form>
+          {% endif %}
+        </section>
+        <aside class="panel pico-sidebar">
+          <h2>Equipes</h2><div id="pico-groups">
+            {% for group in groups %}<article class="pico-group"><strong>Equipe {{ group.number }} · Fase {{ group.phase }}/5</strong><span>{{ group.players.count }} jogador(es)</span><span>{{ group.attempts_used|add:0 }} tentativas usadas</span></article>
+            {% empty %}<p id="pico-lobby-count">{{ players|length }} aluno(s) no lobby. As equipes serão sorteadas ao iniciar.</p>{% endfor %}
+          </div><p class="pico-points">{{ event.max_points }} pontos por jogador da equipe que concluir.</p>
+        </aside>
+      </div>
+    </section>
+    <section id="pico-result" class="pico-result" hidden aria-live="polite"></section>
+  {% endif %}
+</main>
+<style>
+.pico-page{max-width:1200px;margin:auto}.pico-entry{max-width:900px;margin:2rem auto;padding:1.5rem}.pico-entry h1{margin:.4rem 0 1.4rem}.pico-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(165px,1fr));gap:1rem}.pico-cards form{margin:0}.pico-card{display:grid;justify-items:center;align-content:center;gap:.6rem;width:100%;min-height:250px;padding:1rem;border:1px solid #d2dce7;border-radius:16px;background:linear-gradient(155deg,#fff,#e9f0f7);color:#1b2d42;cursor:pointer;box-shadow:0 5px 14px #1b2d4217;transition:transform .18s,border-color .18s}.pico-card:hover,.pico-card:focus-visible{transform:translateY(-4px);border-color:#f6bf55;outline:3px solid #f6bf5570}.pico-card-art{display:grid;place-items:center;width:130px;height:170px;overflow:hidden;border-radius:10px;background:#243b56;color:white}.pico-card-art img{width:100%;height:100%;object-fit:cover}.pico-card small{font-weight:800;letter-spacing:.08em;color:#8655c8}.pico-color-entry{max-width:440px}.pico-selected-card{display:grid;justify-items:center;gap:.4rem;margin:-.5rem auto 1rem}.pico-selected-card img{width:105px;height:140px;object-fit:cover;border-radius:8px}.pico-colors{display:grid;grid-template-columns:1fr 1fr;gap:1rem;align-items:center}.pico-colors label{display:grid;gap:.4rem;font-weight:700}.pico-colors input[type=color]{width:100%;height:42px}.pico-colors button,#pico-preview{grid-column:1/-1}#pico-preview{display:grid;place-items:center;width:100px;height:100px;margin:auto;border:10px solid #fff;border-radius:8px;background:#f04ac8;image-rendering:pixelated}#pico-preview span{width:9px;height:9px;background:#17283c;box-shadow:22px 0 #17283c,0 18px #17283c,22px 18px #17283c}.pico-heading{margin-bottom:1rem}.pico-layout{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:1rem}.pico-stage,.pico-sidebar{padding:1rem}.pico-stage-status{text-align:center;padding:.5rem;font-weight:800}.pico-canvas-wrap{overflow:hidden;border:5px solid #4c9d20;background:#fff}.pico-canvas-wrap canvas{display:block;width:100%;height:auto;max-height:72vh;image-rendering:pixelated}.pico-controls{padding:.7rem;text-align:center;font-weight:700}.pico-start-form{text-align:center}.pico-sidebar{align-self:start}.pico-sidebar h2{margin-top:0}.pico-group{display:grid;gap:.35rem;margin:.6rem 0;padding:.8rem;border-radius:10px;background:#edf3f8}.pico-group strong{font-size:1.05rem}.pico-group span{color:#536b82;font-size:.9rem}.pico-points{font-weight:800}.pico-fullscreen{position:fixed;inset:0;z-index:2000;overflow:auto;padding:1rem;box-sizing:border-box;background:#101d2b;color:#fff}.pico-fullscreen .pico-heading{display:none}.pico-fullscreen .pico-layout{height:100%;grid-template-columns:minmax(0,1fr) 260px}.pico-fullscreen .pico-stage{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0;background:transparent;border:0;box-shadow:none}.pico-fullscreen .pico-stage-status{padding:0 0 .4rem}.pico-fullscreen .pico-canvas-wrap{min-height:0;display:grid;place-items:center;border:0}.pico-fullscreen canvas{max-height:100%;max-width:100%}.pico-fullscreen .pico-sidebar{overflow:auto;background:#fff;color:#17283c}.pico-fullscreen .pico-controls{padding:.25rem}.pico-result{min-height:70vh;display:grid;place-content:center;justify-items:center;gap:1rem;text-align:center}.pico-result h1{margin:0}.pico-result a{margin-top:.5rem}[hidden]{display:none!important}@media(max-width:760px){.pico-layout{grid-template-columns:1fr}.pico-fullscreen{padding:.3rem}.pico-fullscreen .pico-layout{grid-template-columns:minmax(0,1fr) 120px}.pico-fullscreen .pico-stage{padding:.25rem}.pico-fullscreen .pico-sidebar{padding:.5rem}.pico-group{padding:.45rem}.pico-controls{font-size:.78rem}}
+</style>
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js" crossorigin="anonymous"></script>
+<script>
+(()=>{
+ const session=document.getElementById('pico-session');if(!session)return;
+ const gameId={{ game.pk }},eventId={{ event.pk }},isTeacher={{ is_teacher|yesno:"true,false" }},myId={{ request.user.pk }};
+ const canvas=document.getElementById('pico-canvas'),ctx=canvas.getContext('2d'),status=document.getElementById('pico-status'),groupList=document.getElementById('pico-groups'),controls=document.getElementById('pico-controls'),result=document.getElementById('pico-result');
+ const socket=window.io?.({auth:{game_id:gameId,game_type:'pico_park'}});let snapshot={status:'{{ game.status }}',groups:[]},keys=new Set(),myGroup=null,lastSent=0;const particles=[],lastVy={};
+ const esc=(v)=>{const n=document.createElement('span');n.textContent=v;return n.innerHTML};
+ document.addEventListener('keydown',e=>{if(['ArrowLeft','ArrowRight','ArrowUp',' '].includes(e.key))e.preventDefault();keys.add(e.key.toLowerCase())});document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+ socket?.on('state',s=>{
+   snapshot=s;session.classList.toggle('pico-fullscreen',s.status==='playing');myGroup=s.groups.find(g=>g.players.some(p=>p.student_id===myId))||(isTeacher?s.groups[0]||null:null);
+   if(myGroup)for(const member of myGroup.players){const p=myGroup.state.players[String(member.student_id)];if(!p)continue;const before=lastVy[member.student_id];if(before!==undefined&&before>=0&&p.vy<0){for(let i=0;i<7;i++)particles.push({x:p.x+15,y:p.y+27,vx:(Math.random()-.5)*3,vy:-Math.random()*2-1,life:1,color:member.color})}lastVy[member.student_id]=p.vy}
+   groupList.innerHTML=s.groups.length?s.groups.map(g=>`<article class="pico-group"><strong>Equipe ${g.number} · Fase ${g.phase}/5</strong><span>${g.players.length} jogador(es) · ${g.attempts_left} tentativa(s)</span><span>${g.status==='playing'?'Em jogo':g.status==='won'?'Concluiu as cinco fases':'Sem tentativas'}</span>${g.players.map(p=>`<small>${esc(p.username)}</small>`).join('')}</article>`).join(''):`<p>${s.players?.length||0} aluno(s) no lobby. As equipes serão sorteadas ao iniciar.</p>`;
+   if(s.status==='lobby')status.textContent='Aguardando o professor sortear as equipes e iniciar...';
+   else if(myGroup?.status==='playing'&&myGroup.state.door_open)status.textContent=`Equipe ${myGroup.number}: a porta abriu. Todos precisam entrar!`;
+   else if(myGroup?.status==='playing')status.textContent=`Equipe ${myGroup.number} · Fase ${myGroup.phase} de 5 · ${myGroup.attempts_left} tentativas restantes`;
+   else if(myGroup?.status==='lost')status.textContent=`Sua equipe perdeu na fase ${myGroup.phase}. As cinco tentativas acabaram.`;
+   else if(myGroup?.status==='won')status.textContent='Sua equipe concluiu todas as fases!';
+   else if(isTeacher)status.textContent='Acompanhe o progresso das equipes.';
+   if(s.status==='finished'){
+     session.hidden=true;result.hidden=false;
+     const won=myGroup?.status==='won';
+     result.innerHTML=`<h1>${won?'Fase final concluída!':'Jogo encerrado'}</h1><p>${won?`Sua equipe ganhou {{ event.max_points }} pontos para cada integrante.`:'Sua equipe não completou as cinco fases.'}</p><a class="button button-gold" href="{% url 'home' %}">Voltar ao início</a>`;
+   }
+ });
+ setInterval(()=>socket?.emit('sync'),500);
+ setInterval(()=>{if(!isTeacher&&snapshot.status==='playing'&&myGroup?.status==='playing'&&Date.now()-lastSent>90){socket.emit('pico_input',{keys:{left:keys.has('a')||keys.has('arrowleft'),right:keys.has('d')||keys.has('arrowright'),jump:keys.has(' ')||keys.has('w')||keys.has('arrowup')}});lastSent=Date.now()}},100);
+ function draw(){if(!canvas.isConnected)return;ctx.clearRect(0,0,canvas.width,canvas.height);ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);if(!myGroup){ctx.fillStyle='#26374a';ctx.font='bold 28px sans-serif';ctx.textAlign='center';ctx.fillText(snapshot.status==='lobby'?'AGUARDANDO O PROFESSOR':'AGUARDANDO GRUPOS',canvas.width/2,canvas.height/2);requestAnimationFrame(draw);return}
+   const st=myGroup.state,scaleX=canvas.width/(st.width||1000),scaleY=canvas.height/(st.height||600);ctx.save();ctx.scale(scaleX,scaleY);ctx.fillStyle='#fff';ctx.fillRect(0,0,st.width||1000,600);
+   (st.platforms||[]).forEach(([x,y,w,h])=>{ctx.fillStyle='#5aa82a';ctx.fillRect(x,y,w,h);ctx.fillStyle='#337719';ctx.fillRect(x,y,w,7)});
+   if(st.pit&&st.bridge){ctx.fillStyle='#a26a35';ctx.fillRect(st.pit[0],520,st.pit[1]-st.pit[0],18);ctx.fillStyle='#d89a4c';for(let x=st.pit[0];x<st.pit[1];x+=30)ctx.fillRect(x,520,20,6)}
+   if(st.button){ctx.fillStyle=st.bridge?'#41c548':'#e7b92f';ctx.fillRect(st.button.x,st.button.y,st.button.w,st.button.h);ctx.fillStyle='#17283c';ctx.fillRect(st.button.x+5,st.button.y+2,st.button.w-10,2)}
+   if(st.box){ctx.fillStyle='#a77955';ctx.fillRect(st.box.x,st.box.y,st.box.w,st.box.h);ctx.strokeStyle='#60442f';ctx.lineWidth=5;ctx.strokeRect(st.box.x,st.box.y,st.box.w,st.box.h);ctx.fillStyle='#dbb996';ctx.fillRect(st.box.x+12,st.box.y+12,st.box.w-24,10);ctx.fillStyle='#fff';ctx.font='bold 18px monospace';ctx.textAlign='center';ctx.fillText(`FALTAM ${Math.max(0,(st.box_push_required||myGroup.players.length)-(st.box_push_count||0))}`,st.box.x+st.box.w/2,st.box.y+60)}
+   if(st.trap){ctx.fillStyle='#ef3c49';ctx.fillRect(st.trap.x,st.trap.y,st.trap.w,st.trap.h);ctx.fillStyle='#fff';ctx.font='bold 13px monospace';ctx.textAlign='center';ctx.fillText(st.trap.text,st.trap.x+st.trap.w/2,st.trap.y+22)}
+   if(st.key){ctx.fillStyle='#f4c929';ctx.fillRect(st.key.x+8,st.key.y,10,20);ctx.fillRect(st.key.x,st.key.y+7,18,7);ctx.fillRect(st.key.x+15,st.key.y+17,6,6)}
+   const door=st.door;ctx.fillStyle=st.door_open?'#43c950':'#b24949';ctx.fillRect(door.x,door.y,door.w,door.h);ctx.fillStyle='#fff';ctx.fillRect(door.x+9,door.y+12,7,7);ctx.fillStyle='#26374a';ctx.font='bold 10px monospace';ctx.textAlign='center';ctx.fillText(st.door_open?'ABERTA':'TRANCADA',door.x+door.w/2,door.y-7);
+   for(const player of myGroup.players){const p=st.players[String(player.student_id)];if(!p)continue;const x=p.x,y=p.y;ctx.fillStyle=player.color;ctx.fillRect(x,y,30,30);ctx.strokeStyle=player.border_color;ctx.lineWidth=3;ctx.strokeRect(x+1,y+1,28,28)}
+   for(let i=particles.length-1;i>=0;i--){const particle=particles[i];particle.x+=particle.vx;particle.y+=particle.vy;particle.vy+=.16;particle.life-=.035;if(particle.life<=0){particles.splice(i,1);continue}ctx.globalAlpha=particle.life;ctx.fillStyle=particle.color;ctx.fillRect(particle.x,particle.y,4,4)}ctx.globalAlpha=1;
+   ctx.restore();requestAnimationFrame(draw)
+ }
+ draw();
+ const fill=document.querySelector('[name=color]'),border=document.querySelector('[name=border_color]'),preview=document.getElementById('pico-preview');function updatePreview(){if(preview&&fill&&border){preview.style.background=fill.value;preview.style.borderColor=border.value}}fill?.addEventListener('input',updatePreview);border?.addEventListener('input',updatePreview);updatePreview();
+})();
+</script>
+{% endblock %}

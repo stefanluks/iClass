@@ -1,0 +1,88 @@
+{% extends "plataforma/base.html" %}
+{% load static %}
+{% block title %}Placa Party | {{ event.title }}{% endblock %}
+{% block content %}
+<main class="party-page" id="party-page">
+{% if step == "card" %}
+  <section class="panel party-entry"><div class="eyebrow">EVENTO · PLACA PARTY</div><h1>Escolha uma carta A para jogar</h1><div class="party-cards">
+  {% for card in cards %}<form method="post" action="{% url 'board_party_choose_card' event.pk %}">{% csrf_token %}<input type="hidden" name="card" value="{{ card.pk }}"><button class="party-card">{% if card.definition.uploaded_image %}<img src="{{ card.definition.uploaded_image.url }}" alt="">{% elif card.definition.image %}<img src="{% static card.definition.image %}" alt="">{% else %}<span>{{ card.definition.name }}</span>{% endif %}<strong>{{ card.definition.name }}</strong><small>RARIDADE A</small></button></form>{% empty %}<p>Você não tem cartas A disponíveis.</p>{% endfor %}
+  </div></section>
+{% elif step == "colors" %}
+  <section class="panel party-entry"><div class="eyebrow">PLACA PARTY · CARTA A RESERVADA</div><h1>Personalize seu quadrado</h1><form class="party-colors" method="post" action="{% url 'board_party_join' event.pk %}">{% csrf_token %}<label>Preenchimento <input type="color" name="color" value="#118ab2"></label><label>Borda <input type="color" name="border_color" value="#17283c"></label><div id="party-preview" style="background:#118ab2;border-color:#17283c"></div><button class="button button-gold" type="submit">Entrar no lobby</button></form></section>
+{% elif step == "closed" %}<section class="panel party-entry"><h1>As entradas foram fechadas</h1><p>O professor já iniciou a partida.</p></section>
+{% else %}
+  <section id="party-game" class="{% if game.status == 'playing' %}party-playing{% endif %}">
+    <header class="party-heading"><a class="back-link" href="{% url 'home' %}">← Início</a><div class="eyebrow">EVENTO · {{ event.title }}</div><h1>Placa Party</h1></header>
+    <div class="party-layout"><section class="panel party-board"><div id="party-status" role="status">Aguardando o professor iniciar...</div><canvas id="party-canvas" width="900" height="600"></canvas><div id="party-actions"></div>
+    {% if is_teacher and game.status == 'lobby' %}<form method="post" action="{% url 'board_party_start' event.pk %}">{% csrf_token %}<button class="button button-gold">Iniciar partida</button></form>{% endif %}
+    </section><aside class="panel party-ranking"><h2>Placar · Rodada <span id="party-round">{{ game.round_number }}</span>/8</h2><div id="party-players">{% for p in players %}<div class="party-player"><span class="party-square" style="--fill:{{ p.color }};--border:{{ p.border_color }}"></span><span>{{ p.student.username }}</span><strong>{{ p.score }}</strong></div>{% empty %}<p>Aguardando jogadores</p>{% endfor %}</div><strong>{{ event.max_points }} pontos para o vencedor</strong></aside></div>
+  </section>
+{% endif %}
+</main>
+<style>
+.party-page{max-width:1200px;margin:auto}.party-entry{max-width:900px;margin:2rem auto;padding:1.5rem}.party-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:1rem}.party-cards form{margin:0}.party-card{width:100%;min-height:230px;display:grid;justify-items:center;align-content:center;gap:.6rem;padding:1rem;border:1px solid #d2dce7;border-radius:16px;background:#f4f7fa;color:#17283c;cursor:pointer}.party-card img{width:120px;height:160px;object-fit:cover;border-radius:8px}.party-card small{font-weight:800;color:#8655c8}.party-colors{display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:1rem;max-width:420px;margin:auto}.party-colors label{display:grid;gap:.4rem}.party-colors input[type=color]{width:100%;height:42px}.party-colors button,#party-preview{grid-column:1/-1}#party-preview{width:90px;height:90px;margin:auto;border:10px solid;border-radius:10px}.party-heading{margin-bottom:1rem}.party-layout{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:1rem}.party-board,.party-ranking{padding:1rem}.party-board canvas{display:block;width:100%;max-height:70vh;background:radial-gradient(circle,#1f3d55,#102235);border-radius:16px}.party-board form{margin-top:1rem}.party-board #party-status{text-align:center;font-weight:800;padding:.6rem}.party-ranking{display:grid;align-content:start;gap:.8rem}.party-player{display:grid;grid-template-columns:32px 1fr auto;align-items:center;gap:.5rem;padding:.45rem;border-radius:8px;background:#edf3f8}.party-square{width:24px;height:24px;border:4px solid var(--border);background:var(--fill);border-radius:5px}.party-player strong{font-size:1.1rem}.party-playing{position:fixed;inset:0;z-index:2000;overflow:auto;padding:1rem;box-sizing:border-box;background:#111d2a;color:white}.party-playing .party-heading{display:none}.party-playing .party-layout{height:100%;grid-template-columns:minmax(0,1fr) 260px}.party-playing .party-board{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0}.party-playing .party-board canvas{height:100%;max-height:none}.party-playing .party-ranking{overflow:auto;background:white;color:#17283c}.party-playing #party-actions{display:flex;justify-content:center;gap:.7rem;padding:.5rem}.party-playing #party-actions button{font-size:1.1rem}.party-finish{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;background:#111d2a;color:#fff;text-align:center;z-index:3000}.party-finish .party-square{width:180px;height:180px;display:grid;place-items:center;border-width:12px;font-weight:900;font-size:1.4rem}@media(max-width:700px){.party-layout{grid-template-columns:1fr}.party-playing{padding:.3rem}.party-playing .party-layout{grid-template-columns:minmax(0,1fr) 110px}.party-playing .party-ranking{padding:.5rem}.party-playing .party-player{grid-template-columns:22px 1fr}.party-playing .party-player strong{grid-column:2}.party-square{width:18px;height:18px;border-width:3px}}
+.party-player>.party-square{display:grid;place-items:center}
+</style>
+<script src="https://cdn.socket.io/4.8.1/socket.io.min.js" crossorigin="anonymous"></script>
+<script>
+(()=>{const gameId={{ game.pk }},isTeacher={{ is_teacher|yesno:"true,false" }},myId={{ request.user.pk }},root=document.getElementById('party-game');const f=document.querySelector('[name=color]'),b=document.querySelector('[name=border_color]'),preview=document.getElementById('party-preview');function previewColors(){if(preview){preview.style.background=f.value;preview.style.borderColor=b.value}}f?.addEventListener('input',previewColors);b?.addEventListener('input',previewColors);previewColors();if(!root)return;let state={players:[],state:{}};const canvas=document.getElementById('party-canvas'),ctx=canvas.getContext('2d'),status=document.getElementById('party-status'),actions=document.getElementById('party-actions'),socket=window.io?.({auth:{game_id:gameId,game_type:'board_party'}}),keys=new Set();window.partyBoardSocket=socket;function esc(v){const n=document.createElement('span');n.textContent=v;return n.innerHTML}document.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','w','a','s','d'].includes(e.key))e.preventDefault();keys.add(e.key.toLowerCase())});document.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));socket?.on('state',s=>{state=s;root.classList.toggle('party-playing',s.status==='playing');document.getElementById('party-round').textContent=s.round;status.textContent=s.status==='lobby'?'Aguardando o professor iniciar...':s.status==='finished'?'Partida finalizada':s.phase==='roll'?`Rodada ${s.round}: todos devem lançar o dado.`:`Minigame: ${s.state.minigame==='crystals'?'Coleta de cristais':s.state.minigame==='click'?'Clique mais rápido':'Fuja do chefão'}!`;document.getElementById('party-players').innerHTML=s.players.map(p=>`<div class="party-player"><span class="party-square" style="--fill:${p.color};--border:${p.border_color}"></span><span>${esc(p.student__username)}${p.dice?' · 🎲 '+p.dice:''}</span><strong>${p.score}</strong></div>`).join('');actions.replaceChildren();if(!isTeacher&&s.status==='playing'){const button=document.createElement('button');button.className='button button-gold';button.textContent=s.phase==='roll'?'Lançar dado':s.state.minigame==='click'?'Clique rápido':'Use WASD ou setas para mover';button.disabled=s.phase==='minigame'&&s.state.minigame!=='click'&&!(s.state.alive||[]).includes(myId);button.onclick=()=>s.phase==='roll'?socket.emit('roll'):s.state.minigame==='click'&&socket.emit('board_action',{action:'click'});if(s.phase==='minigame'&&s.state.minigame==='click')actions.append(button)}if(s.status==='finished'){const winner=s.players.find(p=>p.student_id===s.winner_id);root.innerHTML=`<div class="party-finish"><h1>Vencedor</h1><span class="party-square" style="--fill:${winner?.color||'#333'};--border:${winner?.border_color||'#fff'}">${esc(winner?.student__username||'—')}</span><p>${winner?.score||0} pontos · {{ event.max_points }} pontos do evento</p></div>`}});setInterval(()=>{socket?.emit('sync');const mine=state.state.positions?.[String(myId)],mini=state.state.minigame;if(!isTeacher&&state.phase==='minigame'&&mini!=='click'&&mine){const dx=(keys.has('d')||keys.has('arrowright')?1:0)-(keys.has('a')||keys.has('arrowleft')?1:0),dy=(keys.has('s')||keys.has('arrowdown')?1:0)-(keys.has('w')||keys.has('arrowup')?1:0);if(dx||dy)socket?.emit('board_action',{x:mine.x+dx*.035,y:mine.y+dy*.035})}},100);function draw(){if(!canvas||!root.isConnected)return;ctx.clearRect(0,0,900,600);ctx.fillStyle='#14293c';ctx.fillRect(0,0,900,600);if(state.phase==='minigame'){(state.state.crystals||[]).forEach(c=>{ctx.fillStyle='#73f2f2';ctx.beginPath();ctx.arc(c.x*900,c.y*600,10,0,Math.PI*2);ctx.fill()});if(state.state.minigame==='boss'&&state.state.boss){ctx.fillStyle='#ed4661';ctx.beginPath();ctx.arc(state.state.boss.x*900,state.state.boss.y*600,36,0,Math.PI*2);ctx.fill()}state.players.forEach(p=>{const pt=state.state.positions?.[String(p.student_id)];if(!pt)return;ctx.fillStyle=p.color;ctx.fillRect(pt.x*900-10,pt.y*600-10,20,20);ctx.strokeStyle=p.border_color;ctx.lineWidth=3;ctx.strokeRect(pt.x*900-10,pt.y*600-10,20,20)});ctx.fillStyle='#fff';ctx.font='18px sans-serif';ctx.fillText(state.state.minigame==='boss'?'Fuja do quadrado vermelho!':state.state.minigame==='crystals'?'Colete os cristais!':'Clique o mais rápido!',24,34)}else{const spaces=state.state.spaces||Array.from({length:28},(_,i)=>({kind:'normal'}));spaces.forEach((space,i)=>{const a=(Math.PI*2*i/spaces.length)-Math.PI/2,x=450+220*Math.cos(a),y=300+220*Math.sin(a);ctx.fillStyle=space.kind==='bonus'?'#43c59e':space.kind==='penalty'?'#ef6a67':'#8296aa';ctx.beginPath();ctx.arc(x,y,22,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#d9e7f3';ctx.lineWidth=2;ctx.stroke();ctx.fillStyle='#102235';ctx.font='bold 13px sans-serif';ctx.textAlign='center';ctx.fillText(space.kind==='bonus'?'+':space.kind==='penalty'?'−':String(i+1),x,y+5)});state.players.forEach(p=>{const a=(Math.PI*2*p.position/spaces.length)-Math.PI/2,x=450+220*Math.cos(a),y=300+220*Math.sin(a);ctx.fillStyle=p.color;ctx.fillRect(x-10,y-10,20,20);ctx.strokeStyle=p.border_color;ctx.lineWidth=3;ctx.strokeRect(x-10,y-10,20,20)})}requestAnimationFrame(draw)}draw()})();
+</script>
+<script>
+(() => {
+  const socket = window.partyBoardSocket;
+  const isTeacher = {{ is_teacher|yesno:"true,false" }};
+  const myId = {{ request.user.pk }};
+  const status = document.getElementById("party-status");
+  const actions = document.getElementById("party-actions");
+  if (!socket || !actions) return;
+
+  socket.on("state", (state) => {
+    if (state.status !== "playing") return;
+    const mine = state.players.find((player) => player.student_id === myId);
+    if (state.phase === "roll") {
+      if (isTeacher) {
+        status.textContent = "Aguardando os alunos lançarem o dado.";
+        return;
+      }
+      if (!mine) return;
+      if (state.turn_player_id !== myId) {
+        status.textContent = "Aguardando sua vez de lançar o dado.";
+        actions.replaceChildren();
+        return;
+      }
+      if (mine.dice !== null) {
+        status.textContent = `Você tirou ${mine.dice}. Aguardando os outros jogadores...`;
+        return;
+      }
+      status.textContent = `Rodada ${state.round}: é sua vez de lançar o dado.`;
+      actions.replaceChildren();
+      const rollButton = document.createElement("button");
+      rollButton.type = "button";
+      rollButton.className = "button button-gold";
+      rollButton.textContent = "Lançar dado";
+      rollButton.addEventListener("click", () => socket.emit("roll"), { once: true });
+      actions.append(rollButton);
+      return;
+    }
+
+    const mode = state.state.minigame;
+    if (mode === "click" && !isTeacher) {
+      status.textContent = "Minigame de cliques: clique o máximo que conseguir!";
+      actions.replaceChildren();
+      const clickButton = document.createElement("button");
+      clickButton.type = "button";
+      clickButton.className = "button button-gold";
+      clickButton.textContent = "CLIQUE!";
+      clickButton.addEventListener("click", () => socket.emit("board_action", { action: "click" }));
+      actions.append(clickButton);
+    } else if (mode === "crystals") {
+      status.textContent = "Minigame de coleta: use WASD ou as setas para pegar cristais.";
+      actions.replaceChildren();
+    } else if (mode === "boss") {
+      status.textContent = "Fuja do quadrado vermelho! Use WASD ou as setas.";
+      actions.replaceChildren();
+    }
+  });
+})();
+</script>
+{% endblock %}

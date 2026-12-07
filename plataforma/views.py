@@ -4,6 +4,7 @@ import re
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
+from asgiref.sync import async_to_sync
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
@@ -35,13 +36,20 @@ from .forms import (
 )
 from .models import (
     Activity,
+    BoardPartyGame,
+    BoardPartyPlayer,
     CardDefinition,
     CardInstance,
+    CRYSTAL_GAME_TYPES,
+    CRYSTAL_HUNTERS_V2,
     CrystalGame,
     CrystalGamePlayer,
     KahootGame,
     KahootPlayer,
     KahootQuestion,
+    PicoParkGame,
+    PicoParkGroup,
+    PicoParkPlayer,
     CardPack,
     Classroom,
     Enrollment,
@@ -445,10 +453,14 @@ def special_event_detail(request, event_id):
     if not teacher_view and not student_view:
         raise PermissionDenied
 
-    if event.game_type == "crystal_rush":
+    if event.game_type in CRYSTAL_GAME_TYPES:
         return redirect("crystal_game_lobby", event_id=event.pk)
+    if event.game_type == "board_party":
+        return redirect("board_party_lobby", event_id=event.pk)
     if event.game_type == "kahoot_live":
         return redirect("kahoot_lobby", event_id=event.pk)
+    if event.game_type == "pico_park":
+        return redirect("pico_park_lobby", event_id=event.pk)
 
     context = {"event": event, "is_teacher": teacher_view}
     if teacher_view:
@@ -474,8 +486,7 @@ def _crystal_game(event):
 
 def _crystal_available_cards(student, rarity):
     return CardInstance.objects.filter(
-        owner=student, is_sold=False, definition__rarity=rarity,
-        battle_royale_reservation__isnull=True
+        owner=student, is_sold=False, definition__rarity=rarity
     ).exclude(
         offers_made__status=TradingOffer.Status.PENDING
     ).exclude(
@@ -489,7 +500,9 @@ def _crystal_card_session_key(event_id):
 
 @login_required
 def crystal_game_lobby(request, event_id):
-    event = get_object_or_404(SpecialEvent, pk=event_id, game_type="crystal_rush")
+    event = get_object_or_404(
+        SpecialEvent, pk=event_id, game_type__in=CRYSTAL_GAME_TYPES
+    )
     teacher_view = event.teacher_id == request.user.pk and (
         request.user.is_staff or has_role(request.user, Profile.Role.TEACHER)
     )
@@ -501,7 +514,11 @@ def crystal_game_lobby(request, event_id):
 
     game = _crystal_game(event)
     player = game.players.filter(student=request.user).first() if student_view else None
-    winner = game.players.select_related("student").filter(student_id=game.winner_id).first() if game.winner_id else None
+    winner = (
+        game.players.select_related("student__profile").filter(student_id=game.winner_id).first()
+        if game.winner_id
+        else None
+    )
     step = "finished" if game.status == CrystalGame.Status.FINISHED else "lobby"
     selected_card = None
     cards = []
@@ -511,7 +528,9 @@ def crystal_game_lobby(request, event_id):
         else:
             pending_id = request.session.get(_crystal_card_session_key(event.pk))
             if pending_id:
-                selected_card = _crystal_available_cards(request.user, event.entry_card_rarity).filter(pk=pending_id).first()
+                selected_card = _crystal_available_cards(
+                    request.user, event.entry_card_rarity
+                ).filter(pk=pending_id).first()
             if selected_card:
                 step = "colors"
             else:
@@ -530,14 +549,19 @@ def crystal_game_lobby(request, event_id):
         "step": step,
         "selected_card": selected_card,
         "cards": cards,
-        "players": game.players.select_related("student").order_by("student__username"),
+        "players": game.players.select_related("student__profile").order_by("student__username"),
     })
 
 
 @student_required
 @require_POST
 def crystal_game_choose_card(request, event_id):
-    event = get_object_or_404(SpecialEvent, pk=event_id, game_type="crystal_rush", is_active=True)
+    event = get_object_or_404(
+        SpecialEvent,
+        pk=event_id,
+        game_type__in=CRYSTAL_GAME_TYPES,
+        is_active=True,
+    )
     if not event.teacher.classrooms.filter(is_active=True, enrollments__student=request.user).exists():
         raise PermissionDenied
     game = _crystal_game(event)
@@ -559,13 +583,20 @@ def crystal_game_choose_card(request, event_id):
 @student_required
 @require_POST
 def crystal_game_join(request, event_id):
-    event = get_object_or_404(SpecialEvent, pk=event_id, game_type="crystal_rush", is_active=True)
+    event = get_object_or_404(
+        SpecialEvent,
+        pk=event_id,
+        game_type__in=CRYSTAL_GAME_TYPES,
+        is_active=True,
+    )
     if not event.teacher.classrooms.filter(is_active=True, enrollments__student=request.user).exists():
         raise PermissionDenied
     game = _crystal_game(event)
     session_key = _crystal_card_session_key(event.pk)
     card_id = request.session.get(session_key) if event.entry_card_rarity else None
-    if event.entry_card_rarity and (not card_id or str(request.POST.get("card")) != str(card_id)):
+    if event.entry_card_rarity and (
+        not card_id or str(request.POST.get("card")) != str(card_id)
+    ):
         messages.error(request, "Escolha uma carta antes de personalizar o quadrado.")
         return redirect("crystal_game_lobby", event_id=event.pk)
     if game.status != CrystalGame.Status.LOBBY:
@@ -589,7 +620,9 @@ def crystal_game_join(request, event_id):
                 raise ValueError("Lobby closed")
             card = None
             if event.entry_card_rarity:
-                card = _crystal_available_cards(request.user, event.entry_card_rarity).select_for_update().get(pk=card_id)
+                card = _crystal_available_cards(
+                    request.user, event.entry_card_rarity
+                ).select_for_update().get(pk=card_id)
                 card.is_sold = True
                 card.save(update_fields=("is_sold",))
             CrystalGamePlayer.objects.create(
@@ -598,6 +631,7 @@ def crystal_game_join(request, event_id):
                 card=card,
                 color=color,
                 border_color=border_color,
+                use_profile_avatar=request.POST.get("use_profile_avatar") == "on",
             )
     except (IntegrityError, CardInstance.DoesNotExist, ValueError):
         messages.error(request, "Nao foi possivel concluir a entrada. Escolha outra carta e tente novamente.")
@@ -610,7 +644,12 @@ def crystal_game_join(request, event_id):
 @teacher_required
 @require_POST
 def crystal_game_duration(request, event_id):
-    event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user, game_type="crystal_rush")
+    event = get_object_or_404(
+        SpecialEvent,
+        pk=event_id,
+        teacher=request.user,
+        game_type__in=CRYSTAL_GAME_TYPES,
+    )
     game = _crystal_game(event)
     try:
         duration = int(request.POST.get("duration", ""))
@@ -630,20 +669,50 @@ def crystal_game_duration(request, event_id):
 def crystal_game_start(request, event_id):
     from datetime import timedelta
     from django.utils import timezone
-    event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user, game_type="crystal_rush", is_active=True)
+    from .game_socket import _crystal_player_payload
+
+    event = get_object_or_404(
+        SpecialEvent,
+        pk=event_id,
+        teacher=request.user,
+        game_type__in=CRYSTAL_GAME_TYPES,
+        is_active=True,
+    )
     game = _crystal_game(event)
     started = False
     runtime_players = []
+    world_width = 300 if event.game_type == CRYSTAL_HUNTERS_V2 else 100
+    world_height = 200 if event.game_type == CRYSTAL_HUNTERS_V2 else 100
     with transaction.atomic():
         game = CrystalGame.objects.select_for_update().get(pk=game.pk)
         if game.status == CrystalGame.Status.LOBBY and game.players.count() >= 2:
             game.status = CrystalGame.Status.PLAYING
             game.started_at = timezone.now()
             game.ends_at = game.started_at + timedelta(minutes=game.duration_minutes)
-            game.save(update_fields=("status", "started_at", "ends_at"))
-            runtime_players = list(game.players.select_related("student").values(
-                "student_id", "student__username", "color", "border_color",
-            ))
+            game.crystals = [
+                {"id": i, "x": random.randint(3, world_width - 3), "y": random.randint(3, world_height - 3)}
+                for i in range(100)
+            ]
+            game.lightning = {
+                "id": "lightning",
+                "x": random.randint(5, world_width - 5),
+                "y": random.randint(5, world_height - 5),
+            }
+            game.next_crystal_at = game.started_at + timedelta(seconds=3)
+            game.next_lightning_at = game.started_at + timedelta(seconds=15)
+            game.save(update_fields=("status", "started_at", "ends_at", "crystals", "lightning", "next_crystal_at", "next_lightning_at"))
+            for player in game.players.all():
+                player.x = random.uniform(5, world_width - 5)
+                player.y = random.uniform(5, world_height - 5)
+                player.score = 0
+                player.hearts = 3
+                player.speed_boost = False
+                player.speed_boost_until = None
+                player.save(update_fields=("x", "y", "score", "hearts", "speed_boost", "speed_boost_until"))
+            runtime_players = [
+                _crystal_player_payload(player)
+                for player in game.players.select_related("student__profile")
+            ]
             started = True
     if started:
         from .game_socket import initialize_crystal_runtime
@@ -653,43 +722,156 @@ def crystal_game_start(request, event_id):
             game.ends_at,
             event.max_points,
             runtime_players,
+            game_type=event.game_type,
+            crystals=game.crystals,
+            lightning=game.lightning,
+            next_crystal_at=game.next_crystal_at,
+            next_lightning_at=game.next_lightning_at,
         )
-    if started:
         messages.success(request, "Partida iniciada!")
     else:
         messages.error(request, "Precisa haver pelo menos dois alunos no lobby para iniciar.")
     return redirect("crystal_game_lobby", event_id=event.pk)
 
 
-def _kahoot_access(request, event):
+@teacher_required
+@require_POST
+def crystal_game_restart(request, event_id):
+    event = get_object_or_404(
+        SpecialEvent,
+        pk=event_id,
+        teacher=request.user,
+        game_type__in=CRYSTAL_GAME_TYPES,
+        is_active=True,
+    )
+    game = _crystal_game(event)
+    from .game_socket import reset_crystal_runtime
+
+    finished = async_to_sync(reset_crystal_runtime)(game.pk)
+    if finished:
+        messages.success(
+            request,
+            "A partida foi reiniciada. Os pontos da partida concluída foram mantidos.",
+        )
+    else:
+        messages.success(
+            request,
+            "A partida foi interrompida e reiniciada sem distribuir pontos.",
+        )
+    return redirect("crystal_game_lobby", event_id=event.pk)
+
+
+def _party_event_access(request, event, allowed_type):
     teacher = event.teacher_id == request.user.pk and (
         request.user.is_staff or has_role(request.user, Profile.Role.TEACHER)
     )
     student = has_role(request.user, Profile.Role.STUDENT) and event.is_active and event.teacher.classrooms.filter(
         is_active=True, enrollments__student=request.user
     ).exists()
-    if not teacher and not student:
+    if event.game_type != allowed_type or (not teacher and not student):
         raise PermissionDenied
     return teacher, student
 
 
-def _kahoot_available_cards(student, rarity):
+def _event_game_cards(student, rarity):
     return CardInstance.objects.filter(
-        owner=student, is_sold=False, definition__rarity=rarity,
-        battle_royale_reservation__isnull=True
+        owner=student, is_sold=False, definition__rarity=rarity
     ).exclude(offers_made__status=TradingOffer.Status.PENDING).exclude(
         offers_requested__status=TradingOffer.Status.PENDING
     ).select_related("definition").distinct()
 
 
 @login_required
+def board_party_lobby(request, event_id):
+    event = get_object_or_404(SpecialEvent.objects.select_related("teacher"), pk=event_id)
+    teacher, student = _party_event_access(request, event, "board_party")
+    game, _ = BoardPartyGame.objects.get_or_create(event=event)
+    player = game.players.filter(student=request.user).first() if student else None
+    step = "lobby"
+    cards = []
+    selected = None
+    if student and player is None and game.status == BoardPartyGame.Status.LOBBY:
+        card_id = request.session.get(f"board_party_card_{event.pk}")
+        selected = _event_game_cards(request.user, CardDefinition.Rarity.A).filter(pk=card_id).first() if card_id else None
+        if selected:
+            step = "colors"
+        else:
+            request.session.pop(f"board_party_card_{event.pk}", None)
+            cards = _event_game_cards(request.user, CardDefinition.Rarity.A)
+            step = "card"
+    elif student and player is None and game.status != BoardPartyGame.Status.FINISHED:
+        step = "closed"
+    return render(request, "plataforma/board_party.html", {
+        "event": event, "game": game, "is_teacher": teacher, "player": player,
+        "step": step, "cards": cards, "selected_card": selected,
+        "players": game.players.select_related("student").order_by("student__username"),
+    })
+
+
+@student_required
+@require_POST
+def board_party_choose_card(request, event_id):
+    event = get_object_or_404(SpecialEvent, pk=event_id, game_type="board_party", is_active=True)
+    _, student = _party_event_access(request, event, "board_party")
+    game, _ = BoardPartyGame.objects.get_or_create(event=event)
+    if not student or game.status != BoardPartyGame.Status.LOBBY or game.players.filter(student=request.user).exists():
+        return redirect("board_party_lobby", event_id=event.pk)
+    card = get_object_or_404(_event_game_cards(request.user, CardDefinition.Rarity.A), pk=request.POST.get("card"))
+    request.session[f"board_party_card_{event.pk}"] = card.pk
+    return redirect("board_party_lobby", event_id=event.pk)
+
+
+@student_required
+@require_POST
+def board_party_join(request, event_id):
+    event = get_object_or_404(SpecialEvent, pk=event_id, game_type="board_party", is_active=True)
+    _party_event_access(request, event, "board_party")
+    game, _ = BoardPartyGame.objects.get_or_create(event=event)
+    key = f"board_party_card_{event.pk}"
+    card_id = request.session.get(key)
+    color, border = request.POST.get("color", "#118ab2"), request.POST.get("border_color", "#17283c")
+    if game.status != BoardPartyGame.Status.LOBBY or not card_id or not CRYSTAL_COLOR_PATTERN.fullmatch(color) or not CRYSTAL_COLOR_PATTERN.fullmatch(border):
+        messages.error(request, "Não foi possível entrar. Confira as cores e tente novamente.")
+        return redirect("board_party_lobby", event_id=event.pk)
+    try:
+        with transaction.atomic():
+            game = BoardPartyGame.objects.select_for_update().get(pk=game.pk)
+            if game.status != BoardPartyGame.Status.LOBBY:
+                raise ValueError
+            card = _event_game_cards(request.user, CardDefinition.Rarity.A).select_for_update().get(pk=card_id)
+            card.is_sold = True
+            card.save(update_fields=("is_sold",))
+            BoardPartyPlayer.objects.create(game=game, student=request.user, card=card, color=color, border_color=border)
+    except (IntegrityError, CardInstance.DoesNotExist, ValueError):
+        messages.error(request, "A carta não está mais disponível ou o lobby foi fechado.")
+    request.session.pop(key, None)
+    return redirect("board_party_lobby", event_id=event.pk)
+
+
+@teacher_required
+@require_POST
+def board_party_start(request, event_id):
+    event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user, game_type="board_party", is_active=True)
+    game, _ = BoardPartyGame.objects.get_or_create(event=event)
+    with transaction.atomic():
+        game = BoardPartyGame.objects.select_for_update().get(pk=game.pk)
+        if game.status == BoardPartyGame.Status.LOBBY and game.players.count() >= 2:
+            game.status = BoardPartyGame.Status.PLAYING
+            game.phase = "roll"
+            game.round_number = 1
+            game.state = {"spaces": [{"kind": "bonus" if i % 5 == 0 else "penalty" if i % 7 == 0 else "normal"} for i in range(28)], "minigame": "", "actions": {}, "alive": []}
+            game.save(update_fields=("status", "phase", "round_number", "state"))
+    return redirect("board_party_lobby", event_id=event.pk)
+
+
+@login_required
 def kahoot_lobby(request, event_id):
-    event = get_object_or_404(SpecialEvent.objects.select_related("teacher"), pk=event_id, game_type="kahoot_live")
-    teacher, student = _kahoot_access(request, event)
+    event = get_object_or_404(SpecialEvent.objects.select_related("teacher"), pk=event_id)
+    teacher, student = _party_event_access(request, event, "kahoot_live")
     game, _ = KahootGame.objects.get_or_create(event=event)
-    player = game.players.filter(student=request.user).select_related("student").first() if student else None
+    player = game.players.filter(student=request.user).first() if student else None
     needs_card = bool(event.entry_card_rarity)
-    cards = _kahoot_available_cards(request.user, event.entry_card_rarity) if (
+    cards = _event_game_cards(request.user, event.entry_card_rarity) if (
         student and player is None and game.status == KahootGame.Status.LOBBY and needs_card
     ) else []
     return render(request, "plataforma/kahoot.html", {
@@ -703,7 +885,7 @@ def kahoot_lobby(request, event_id):
 @require_POST
 def kahoot_join(request, event_id):
     event = get_object_or_404(SpecialEvent, pk=event_id, game_type="kahoot_live", is_active=True)
-    _kahoot_access(request, event)
+    _party_event_access(request, event, "kahoot_live")
     game, _ = KahootGame.objects.get_or_create(event=event)
     if game.status != KahootGame.Status.LOBBY or game.players.filter(student=request.user).exists():
         return redirect("kahoot_lobby", event_id=event.pk)
@@ -714,14 +896,14 @@ def kahoot_join(request, event_id):
                 raise ValueError
             card = None
             if event.entry_card_rarity:
-                card = _kahoot_available_cards(request.user, event.entry_card_rarity).select_for_update().get(
-                    pk=request.POST.get("card")
-                )
+                card = _event_game_cards(
+                    request.user, event.entry_card_rarity
+                ).select_for_update().get(pk=request.POST.get("card"))
                 card.is_sold = True
                 card.save(update_fields=("is_sold",))
             KahootPlayer.objects.create(game=game, student=request.user, card=card)
     except (IntegrityError, CardInstance.DoesNotExist, ValueError):
-        messages.error(request, "Não foi possível entrar no quiz com essa carta.")
+        messages.error(request, "Não foi possível reservar essa carta para o quiz.")
     return redirect("kahoot_lobby", event_id=event.pk)
 
 
@@ -730,17 +912,16 @@ def kahoot_join(request, event_id):
 def kahoot_add_question(request, event_id):
     event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user, game_type="kahoot_live", is_active=True)
     game, _ = KahootGame.objects.get_or_create(event=event)
-    prompt = request.POST.get("prompt", "").strip()
-    choices = [request.POST.get(f"choice_{index}", "").strip() for index in range(4)]
+    choices = [request.POST.get(f"choice_{i}", "").strip() for i in range(4)]
     try:
-        correct_index = int(request.POST.get("correct", ""))
+        correct = int(request.POST.get("correct", ""))
     except ValueError:
-        correct_index = -1
-    if game.status != KahootGame.Status.LOBBY or not prompt or any(not choice for choice in choices) or correct_index not in range(4):
-        messages.error(request, "Preencha a pergunta, as quatro opções e a resposta correta.")
+        correct = -1
+    prompt = request.POST.get("prompt", "").strip()
+    if game.status != KahootGame.Status.LOBBY or not prompt or any(not choice for choice in choices) or correct not in range(4):
+        messages.error(request, "Preencha a pergunta, as quatro opções e a resposta correta antes de iniciar.")
     else:
-        KahootQuestion.objects.create(event=event, prompt=prompt, choices=choices,
-                                      correct_index=correct_index, order=event.kahoot_questions.count())
+        KahootQuestion.objects.create(event=event, prompt=prompt, choices=choices, correct_index=correct, order=event.kahoot_questions.count())
         messages.success(request, "Pergunta adicionada ao quiz.")
     return redirect("kahoot_lobby", event_id=event.pk)
 
@@ -750,55 +931,135 @@ def kahoot_add_question(request, event_id):
 def kahoot_start(request, event_id):
     event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user, game_type="kahoot_live", is_active=True)
     game, _ = KahootGame.objects.get_or_create(event=event)
-    if not event.kahoot_questions.exists() or not game.players.exists() or game.status != KahootGame.Status.LOBBY:
-        messages.error(request, "Adicione perguntas e aguarde os alunos entrarem antes de iniciar.")
-        return redirect("kahoot_lobby", event_id=event.pk)
-    from datetime import timedelta
-    from django.utils import timezone
-    with transaction.atomic():
-        game = KahootGame.objects.select_for_update().get(pk=game.pk)
-        if game.status == KahootGame.Status.LOBBY:
-            game.status = KahootGame.Status.PLAYING
-            game.current_question = 0
-            game.question_started_at = timezone.now() + timedelta(seconds=5)
-            game.save(update_fields=("status", "current_question", "question_started_at"))
-            KahootPlayer.objects.filter(game=game).update(last_answer=None, score=0)
+    if event.kahoot_questions.exists() and game.players.exists() and game.status == KahootGame.Status.LOBBY:
+        game.status = KahootGame.Status.PLAYING
+        game.current_question = 0
+        game.save(update_fields=("status", "current_question"))
+        KahootPlayer.objects.filter(game=game).update(last_answer=None)
+    else:
+        messages.error(request, "Adicione pelo menos uma pergunta e aguarde um aluno entrar.")
     return redirect("kahoot_lobby", event_id=event.pk)
 
 
 @teacher_required
 @require_POST
 def kahoot_next(request, event_id):
-    from datetime import timedelta
-    from django.utils import timezone
     event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user, game_type="kahoot_live")
     with transaction.atomic():
         game = get_object_or_404(KahootGame.objects.select_for_update(), event=event)
         if game.status == KahootGame.Status.PLAYING:
-            if game.question_started_at and timezone.now() < game.question_started_at:
-                messages.info(request, "Aguarde a contagem regressiva terminar.")
-            elif game.current_question + 1 < event.kahoot_questions.count():
+            if game.current_question + 1 < event.kahoot_questions.count():
                 game.current_question += 1
-                game.question_started_at = timezone.now() + timedelta(seconds=3)
-                game.save(update_fields=("current_question", "question_started_at"))
                 KahootPlayer.objects.filter(game=game).update(last_answer=None)
+                game.save(update_fields=("current_question",))
             else:
                 game.status = KahootGame.Status.FINISHED
                 game.save(update_fields=("status",))
-                from math import ceil
-                podium = game.players.select_related("student__profile").order_by("-score", "student__username")[:3]
-                awards = (
-                    event.max_points,
-                    ceil(event.max_points * 0.75),
-                    ceil(event.max_points * 0.5),
-                )
-                for player, awarded_points in zip(podium, awards):
-                    if awarded_points > 0:
-                        profile = player.student.profile
-                        profile.points += awarded_points
-                        profile.total_points += awarded_points
-                        profile.save(update_fields=("points", "total_points"))
+                winner = game.players.select_related("student__profile").order_by("-score", "student__username").first()
+                if winner:
+                    profile = winner.student.profile
+                    profile.points += event.max_points
+                    profile.total_points += event.max_points
+                    profile.save(update_fields=("points", "total_points"))
     return redirect("kahoot_lobby", event_id=event.pk)
+
+
+def _pico_card_session_key(event_id):
+    return f"pico_park_card_{event_id}"
+
+
+@login_required
+def pico_park_lobby(request, event_id):
+    event = get_object_or_404(SpecialEvent.objects.select_related("teacher"), pk=event_id)
+    teacher, student = _party_event_access(request, event, "pico_park")
+    game, _ = PicoParkGame.objects.get_or_create(event=event)
+    player = game.players.filter(student=request.user).select_related("group").first() if student else None
+    step, cards, selected = "lobby", [], None
+    if student and player is None and game.status == PicoParkGame.Status.LOBBY:
+        pending = request.session.get(_pico_card_session_key(event.pk))
+        selected = _event_game_cards(request.user, CardDefinition.Rarity.A).filter(pk=pending).first() if pending else None
+        if selected:
+            step = "colors"
+        else:
+            request.session.pop(_pico_card_session_key(event.pk), None)
+            cards, step = _event_game_cards(request.user, CardDefinition.Rarity.A), "card"
+    elif student and player is None and game.status != PicoParkGame.Status.LOBBY:
+        step = "closed"
+    return render(request, "plataforma/pico_park.html", {
+        "event": event, "game": game, "is_teacher": teacher, "player": player,
+        "step": step, "cards": cards, "selected_card": selected,
+        "players": game.players.select_related("student", "group").order_by("student__username"),
+        "groups": game.groups.prefetch_related("players__student").order_by("number"),
+    })
+
+
+@student_required
+@require_POST
+def pico_park_choose_card(request, event_id):
+    event = get_object_or_404(SpecialEvent, pk=event_id, game_type="pico_park", is_active=True)
+    _party_event_access(request, event, "pico_park")
+    game, _ = PicoParkGame.objects.get_or_create(event=event)
+    if game.status != PicoParkGame.Status.LOBBY or game.players.filter(student=request.user).exists():
+        return redirect("pico_park_lobby", event_id=event.pk)
+    card = get_object_or_404(_event_game_cards(request.user, CardDefinition.Rarity.A), pk=request.POST.get("card"))
+    request.session[_pico_card_session_key(event.pk)] = card.pk
+    return redirect("pico_park_lobby", event_id=event.pk)
+
+
+@student_required
+@require_POST
+def pico_park_join(request, event_id):
+    event = get_object_or_404(SpecialEvent, pk=event_id, game_type="pico_park", is_active=True)
+    _party_event_access(request, event, "pico_park")
+    game, _ = PicoParkGame.objects.get_or_create(event=event)
+    key = _pico_card_session_key(event.pk)
+    card_id = request.session.get(key)
+    color, border = request.POST.get("color", "#f04ac8"), request.POST.get("border_color", "#ffffff")
+    if game.status != PicoParkGame.Status.LOBBY or not card_id or not CRYSTAL_COLOR_PATTERN.fullmatch(color) or not CRYSTAL_COLOR_PATTERN.fullmatch(border):
+        messages.error(request, "Confira a carta e as cores e tente entrar novamente.")
+        return redirect("pico_park_lobby", event_id=event.pk)
+    try:
+        with transaction.atomic():
+            game = PicoParkGame.objects.select_for_update().get(pk=game.pk)
+            if game.status != PicoParkGame.Status.LOBBY:
+                raise ValueError
+            card = _event_game_cards(request.user, CardDefinition.Rarity.A).select_for_update().get(pk=card_id)
+            card.is_sold = True
+            card.save(update_fields=("is_sold",))
+            PicoParkPlayer.objects.create(game=game, student=request.user, card=card, color=color, border_color=border)
+    except (IntegrityError, CardInstance.DoesNotExist, ValueError):
+        messages.error(request, "A carta não está mais disponível ou as inscrições fecharam.")
+    request.session.pop(key, None)
+    return redirect("pico_park_lobby", event_id=event.pk)
+
+
+@teacher_required
+@require_POST
+def pico_park_start(request, event_id):
+    import random
+    from django.utils import timezone
+    event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user, game_type="pico_park", is_active=True)
+    game, _ = PicoParkGame.objects.get_or_create(event=event)
+    started = False
+    with transaction.atomic():
+        game = PicoParkGame.objects.select_for_update().get(pk=game.pk)
+        players = list(game.players.select_related("student").filter(group__isnull=True).order_by("pk"))
+        if game.status == PicoParkGame.Status.LOBBY and players:
+            from .game_socket import _pico_initial_state
+            random.shuffle(players)
+            game.status = PicoParkGame.Status.PLAYING
+            game.started_at = timezone.now()
+            game.save(update_fields=("status", "started_at"))
+            for number, offset in enumerate(range(0, len(players), 5), start=1):
+                team = players[offset:offset + 5]
+                group = PicoParkGroup.objects.create(game=game, number=number, state=_pico_initial_state(1, [p.student_id for p in team]))
+                PicoParkPlayer.objects.filter(pk__in=[p.pk for p in team]).update(group=group)
+            started = True
+    if started:
+        messages.success(request, "Grupos sorteados! Cada equipe pode começar as cinco fases.")
+    else:
+        messages.error(request, "É necessário ao menos um aluno inscrito para iniciar.")
+    return redirect("pico_park_lobby", event_id=event.pk)
 
 
 @student_required
