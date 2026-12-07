@@ -84,6 +84,12 @@ class CardInstanceAdmin(admin.ModelAdmin):
     list_display = ("definition", "owner", "color", "acquired_at")
     search_fields = ("definition__name", "owner__username")
 
+    def has_change_permission(self, request, obj=None):
+        if obj and obj.battle_royale_reservation_id:
+            return False
+        return super().has_change_permission(request, obj)
+
+
 
 @admin.register(CardGift)
 class CardGiftAdmin(admin.ModelAdmin):

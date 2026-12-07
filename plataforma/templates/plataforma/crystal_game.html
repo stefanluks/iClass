@@ -32,7 +32,7 @@
     </section>
   {% elif step == 'colors' %}
     <section class="crystal-entry-step crystal-color-step">
-      <div class="eyebrow">PERSONALIZE SEU JOGADOR</div>
+      <div class="eyebrow">{% if selected_card %}PERSONALIZE SEU JOGADOR{% else %}ENTRADA SEM CARTA{% endif %}</div>
       <h1>Escolha as cores do seu quadrado</h1>
       {% if selected_card %}<div class="crystal-color-card">
         {% if selected_card.definition.uploaded_image %}<img src="{{ selected_card.definition.uploaded_image.url }}" alt="{{ selected_card.definition.name }}">

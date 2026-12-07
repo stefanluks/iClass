@@ -1,0 +1,108 @@
+PROMPT PARA INTEGRAR O BATTLE ROYALE GODOT AO ICLASS
+====================================================
+
+Contexto
+--------
+O iClass e uma plataforma Django servida por ASGI. O projeto ja usa Socket.IO
+para outros minigames. Este Battle Royale sera um jogo independente, acessado
+por uma nova aba no navbar, e NAO sera um SpecialEvent.
+
+O cliente 3D deve ser produzido no projeto Godot em:
+games/battle-royale/godot/
+
+O jogo e inspirado em battle royale FPS. Alunos autenticados entram em um
+lobby, cada um aposta uma carta da propria colecao e a partida comeca apenas
+quando houver pelo menos 5 jogadores. O ultimo aluno vivo vence e recebe todas
+as cartas apostadas na partida.
+
+Objetivo
+--------
+Planeje e implemente a integracao entre o cliente Godot exportado para web e o
+iClass, preservando os fluxos, autenticacao, modelos, cartas e estilos atuais.
+Antes de alterar arquivos, inspecione o codigo real do projeto e adapte este
+plano aos nomes e convencoes existentes. Nao implemente o jogo como evento e
+nao conceda pontos de evento.
+
+Cliente Godot
+-------------
+1. Continue usando GDScript. Configure o renderizador Compatibility e produza
+   um export HTML5/WebAssembly que possa ser servido pelo iClass e aberto numa
+   pagina autenticada, de preferencia na mesma origem.
+2. Organize cenas, scripts e recursos nas pastas existentes em godot/.
+3. Mantenha o projeto leve: modelos low-poly, texturas compactas, efeitos
+   moderados e configuracao web single-thread, adequada a computadores modestos.
+4. O navegador deve enviar apenas comandos de entrada. Vida, dano, acertos,
+   eliminacao, estado da rodada e vencedor devem ser validados pelo servidor;
+   nunca confiar no cliente para declarar que venceu ou transferir cartas.
+5. Inclua estados claros de conexao, lobby, partida, eliminacao, resultado e
+   reconexao/erro de rede.
+
+Lobby, autenticacao e cartas
+---------------------------
+1. Adicione uma pagina/aba Battle Royale ao navbar, visivel apenas para alunos
+   autenticados e autorizados. Nao misture o jogo com SpecialEvent.
+2. O aluno escolhe uma carta propria e disponivel para apostar. Verifique no
+   servidor a propriedade, disponibilidade e ausencia de reserva/troca aberta.
+3. Reserve a carta atomicamente ao entrar no lobby, impedindo venda, presente,
+   troca ou aposta simultanea. Se o aluno sair antes do inicio, libere a carta.
+4. A partida so pode iniciar com 5 ou mais alunos. Defina e aplique regras
+   consistentes para saidas, desconexoes e cancelamento do lobby.
+5. Ao terminar, transfira atomicamente para o vencedor todas as cartas
+   apostadas, incluindo a carta que ele proprio apostou. Libere reservas se a
+   partida for cancelada sem vencedor. Evite duplicacao ou perda de cartas.
+6. Persistir no banco o lobby/partida, participantes, cartas em custodia,
+   estados de reserva e resultado minimo necessario para recuperar uma partida
+   apos reinicio. Nao usar estado exclusivamente em memoria para uma partida
+   que mantem cartas de alunos em custodia.
+
+Rede e integracao
+-----------------
+1. O iClass usa python-socketio, mas o WebSocketPeer do Godot fala WebSocket
+   RFC 6455 puro e nao implementa por si so o protocolo Socket.IO. Nao conectar
+   o cliente Godot diretamente ao endpoint Socket.IO sem uma camada compativel.
+2. Proponha e implemente um endpoint de rede compativel com o cliente Godot.
+   Preferir um canal de gameplay de baixa latencia (avaliar WebRTC para o
+   cliente web); usar um canal confiavel separado para login, lobby e apostas.
+   Se escolher WebSocket puro para o prototipo, documentar a latencia e manter
+   o servidor autoritativo.
+3. A autenticacao deve vir do login Django atual por ticket curto, assinado,
+   descartavel e validado pelo servidor. Nao aceitar user_id enviado pelo
+   cliente como prova de identidade e nao expor segredo de assinatura.
+4. Proteger origem, sessao/ticket, sala, comandos e limites de mensagens.
+   Validar velocidade, cadencia de tiro, municao, colisao, dano e zona segura
+   no servidor. Nunca aceitar RPC de cliente que altere diretamente o estado.
+5. Nao transmitir cookies de sessao em URL. Nao confiar em um host P2P escolhido
+   por aluno para decidir dano ou vencedor.
+
+Arquitetura de partida inicial
+------------------------------
+Implemente uma primeira versao pequena e revisavel: uma arena low-poly, FPS com
+movimento e mira, armas/municao basicas, dano e eliminacao, lobby de apostas,
+inicio automatico ou pelo fluxo definido somente quando ha 5+ participantes,
+ultimo sobrevivente como vencedor e tela final com todas as cartas transferidas.
+Mantenha regras e capacidade configuraveis sem criar dependencia de eventos.
+
+Testes e verificacao
+--------------------
+Verifique migracoes, Django checks, export web do Godot e fluxo completo de
+aposta/reserva/cancelamento/vitoria com usuarios concorrentes. Inclua testes
+para impedir aposta dupla da mesma carta, conexao sem autenticacao, partida
+com menos de 5 alunos, duplicacao de premio e reinicio do servidor durante uma
+partida. Nao remover nem resetar banco de dados existente.
+
+Referencias oficiais Godot
+--------------------------
+Export web e limites (WebGL 2, Compatibility, redes suportadas):
+https://docs.godotengine.org/en/latest/tutorials/export/exporting_for_web.html
+
+WebSocketPeer do Godot:
+https://docs.godotengine.org/en/stable/classes/class_websocketpeer.html
+
+WebSockets e consideracoes de latencia:
+https://docs.godotengine.org/en/stable/tutorials/networking/websocket.html
+
+WebRTC para comunicacao em tempo real no navegador:
+https://docs.godotengine.org/en/stable/tutorials/networking/webrtc.html
+
+Importacao de cenas 3D:
+https://docs.godotengine.org/en/stable/tutorials/assets_pipeline/importing_3d_scenes/index.html

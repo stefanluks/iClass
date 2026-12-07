@@ -8,8 +8,8 @@
     <div class="section-heading"><h2>{{ section.name }}</h2></div>
     <div class="card-grid collection-grid">
       {% for card in section.cards %}
-        <article class="collection-item{% if show_coin_value and not card.has_pending_trade %} collection-item-selectable{% endif %}">
-      {% if show_coin_value %}
+        <article class="collection-item{% if show_coin_value and not card.has_pending_trade and not card.battle_royale_reservation_id %} collection-item-selectable{% endif %}">
+      {% if show_coin_value and not card.battle_royale_reservation_id %}
         <input
           class="visually-hidden collection-card-select-input"
           type="checkbox"
@@ -37,7 +37,9 @@
       {% else %}
         <div class="collection-card-placeholder" role="img" aria-label="Imagem não disponível para {{ card.definition.name }}"></div>
       {% endif %}
-      {% if show_coin_value %}
+      {% if show_coin_value and card.battle_royale_reservation_id %}
+        <div class="collection-card-actions">Apostada no Battle Royale</div>
+      {% elif show_coin_value %}
         <div class="collection-card-actions">
           <svg class="coin-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
             <circle cx="12" cy="12" r="9"></circle>

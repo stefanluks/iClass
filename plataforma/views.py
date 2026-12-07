@@ -667,7 +667,6 @@ def crystal_game_duration(request, event_id):
 @teacher_required
 @require_POST
 def crystal_game_start(request, event_id):
-    import random
     from datetime import timedelta
     from django.utils import timezone
     from .game_socket import _crystal_player_payload
@@ -1646,7 +1645,9 @@ def collection(request, gift_form=None, gift_modal_open=False):
         )
 
     sellable_cards = (
-        CardInstance.objects.filter(owner=request.user, is_sold=False)
+        CardInstance.objects.filter(
+            owner=request.user, is_sold=False, battle_royale_reservation__isnull=True,
+        )
         .filter(Q(spin__isnull=True) | Q(spin__status=Spin.Status.CLAIMED))
         .exclude(offers_made__status=TradingOffer.Status.PENDING)
         .exclude(offers_requested__status=TradingOffer.Status.PENDING)

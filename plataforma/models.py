@@ -3,6 +3,7 @@ import uuid
 from pathlib import Path
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import Q
 
@@ -297,6 +298,40 @@ class CrystalGamePlayer(models.Model):
         ]
 
 
+class KahootGame(models.Model):
+    class Status(models.TextChoices):
+        LOBBY = "lobby", "Lobby"
+        PLAYING = "playing", "Em andamento"
+        FINISHED = "finished", "Finalizado"
+
+    event = models.OneToOneField(SpecialEvent, on_delete=models.CASCADE, related_name="kahoot_game")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.LOBBY)
+    current_question = models.PositiveSmallIntegerField(default=0)
+    question_started_at = models.DateTimeField(null=True, blank=True)
+
+
+class KahootQuestion(models.Model):
+    event = models.ForeignKey(SpecialEvent, on_delete=models.CASCADE, related_name="kahoot_questions")
+    prompt = models.CharField(max_length=500)
+    choices = models.JSONField(default=list)
+    correct_index = models.PositiveSmallIntegerField(default=0)
+    order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order", "pk"]
+
+
+class KahootPlayer(models.Model):
+    game = models.ForeignKey(KahootGame, on_delete=models.CASCADE, related_name="players")
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    card = models.OneToOneField("CardInstance", on_delete=models.PROTECT, null=True, blank=True)
+    score = models.PositiveIntegerField(default=0)
+    last_answer = models.PositiveSmallIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=("game", "student"), name="unique_kahoot_player")]
+
+
 class SpecialEventSubmission(models.Model):
     class Status(models.TextChoices):
         PENDING = "pending", "Pendente"
@@ -444,6 +479,10 @@ class CardInstance(models.Model):
     color = models.CharField(max_length=7)
     is_sold = models.BooleanField(default=False)
     acquired_at = models.DateTimeField(auto_now_add=True)
+    battle_royale_reservation = models.ForeignKey(
+        "BattleRoyaleMatch", null=True, blank=True, on_delete=models.PROTECT,
+        related_name="reserved_cards", editable=False,
+    )
 
     class Meta:
         ordering = ["-acquired_at"]
@@ -635,5 +674,57 @@ class TradingOffer(models.Model):
             ),
         ]
 
+    def clean(self):
+        super().clean()
+        if self.status == self.Status.PENDING and CardInstance.objects.filter(
+            pk__in=(self.offered_card_id, self.requested_card_id),
+            battle_royale_reservation__isnull=False,
+        ).exists():
+            raise ValidationError("Uma das cartas está reservada no Battle Royale.")
+
     def __str__(self):
         return f"{self.offered_card} ↔ {self.requested_card}"
+
+
+class BattleRoyaleMatch(models.Model):
+    class Status(models.TextChoices):
+        LOBBY = "lobby", "Lobby"
+        PLAYING = "playing", "Em partida"
+        FINISHED = "finished", "Encerrada"
+        CANCELLED = "cancelled", "Cancelada"
+
+    active = models.BooleanField(default=True)
+    status = models.CharField(max_length=10, choices=Status, default=Status.LOBBY)
+    board = models.JSONField(default=dict)
+    deadline = models.DateTimeField()
+    last_tick = models.DateTimeField(null=True)
+    started_at = models.DateTimeField(null=True)
+    winner = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, on_delete=models.PROTECT, related_name="+"
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["active"], condition=Q(active=True),
+                                    name="battle_royale_one_active_match")
+        ]
+
+
+class BattleRoyalePlayer(models.Model):
+    match = models.ForeignKey(BattleRoyaleMatch, related_name="players", on_delete=models.CASCADE)
+    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    card = models.ForeignKey(CardInstance, on_delete=models.PROTECT)
+    card_name = models.CharField(max_length=100)
+    seen_at = models.DateTimeField()
+    connection = models.CharField(max_length=64, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["match", "student"], name="battle_royale_one_player"),
+            models.UniqueConstraint(fields=["match", "card"], name="battle_royale_one_card"),
+        ]
+
+
+class BattleRoyaleTicket(models.Model):
+    digest = models.CharField(max_length=64, primary_key=True)
+    expires_at = models.DateTimeField(db_index=True)

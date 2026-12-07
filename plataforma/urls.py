@@ -2,9 +2,20 @@ from django.contrib.auth import views as auth_views
 from django.urls import path
 from django.views.generic import RedirectView
 
-from . import views
+from . import battle_royale_views, views
 
 urlpatterns = [
+    path("battle-royale/", battle_royale_views.lobby, name="battle_royale"),
+    path("battle-royale/entrar/", battle_royale_views.join, name="battle_royale_join"),
+    path(
+        "battle-royale/<int:match_id>/sair/", battle_royale_views.leave, name="battle_royale_leave",
+    ),
+    path(
+        "battle-royale/<int:match_id>/ticket/", battle_royale_views.ticket, name="battle_royale_ticket",
+    ),
+    path(
+        "battle-royale/web/<str:filename>", battle_royale_views.export, name="battle_royale_export",
+    ),
     path("", views.home, name="home"),
     path("ranking/", views.ranking, name="ranking"),
     path(
