@@ -509,7 +509,11 @@ def crystal_game_lobby(request, event_id):
 
     game = _crystal_game(event)
     player = game.players.filter(student=request.user).first() if student_view else None
-    winner = game.players.select_related("student").filter(student_id=game.winner_id).first() if game.winner_id else None
+    winner = (
+        game.players.select_related("student__profile").filter(student_id=game.winner_id).first()
+        if game.winner_id
+        else None
+    )
     step = "finished" if game.status == CrystalGame.Status.FINISHED else "lobby"
     selected_card = None
     cards = []
@@ -535,7 +539,7 @@ def crystal_game_lobby(request, event_id):
         "step": step,
         "selected_card": selected_card,
         "cards": cards,
-        "players": game.players.select_related("student").order_by("student__username"),
+        "players": game.players.select_related("student__profile").order_by("student__username"),
     })
 
 
@@ -599,6 +603,7 @@ def crystal_game_join(request, event_id):
                 card=card,
                 color=color,
                 border_color=border_color,
+                use_profile_avatar=request.POST.get("use_profile_avatar") == "on",
             )
     except (IntegrityError, CardInstance.DoesNotExist, ValueError):
         messages.error(request, "Nao foi possivel concluir a entrada. Escolha outra carta e tente novamente.")
@@ -644,7 +649,8 @@ def crystal_game_start(request, event_id):
             game.crystals = [{"id": i, "x": random.randint(3, 97), "y": random.randint(3, 97)} for i in range(100)]
             game.lightning = {"id": "lightning", "x": random.randint(5, 95), "y": random.randint(5, 95)}
             game.next_crystal_at = game.started_at + timedelta(seconds=3)
-            game.save(update_fields=("status", "started_at", "ends_at", "crystals", "lightning", "next_crystal_at"))
+            game.next_lightning_at = game.started_at + timedelta(seconds=15)
+            game.save(update_fields=("status", "started_at", "ends_at", "crystals", "lightning", "next_crystal_at", "next_lightning_at"))
             for player in game.players.all():
                 player.x, player.y = random.uniform(5, 95), random.uniform(5, 95)
                 player.score = 0

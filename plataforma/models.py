@@ -264,6 +264,7 @@ class CrystalGame(models.Model):
     crystals = models.JSONField(default=list, blank=True)
     lightning = models.JSONField(default=None, null=True, blank=True)
     next_crystal_at = models.DateTimeField(null=True, blank=True)
+    next_lightning_at = models.DateTimeField(null=True, blank=True)
 
 
 class CrystalGamePlayer(models.Model):
@@ -272,6 +273,7 @@ class CrystalGamePlayer(models.Model):
     card = models.OneToOneField("CardInstance", on_delete=models.PROTECT)
     color = models.CharField(max_length=7)
     border_color = models.CharField(max_length=7, default="#17283c")
+    use_profile_avatar = models.BooleanField(default=False)
     x = models.FloatField(default=0)
     y = models.FloatField(default=0)
     score = models.PositiveIntegerField(default=0)

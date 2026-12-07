@@ -1,4 +1,6 @@
 """Authenticated Socket.IO transport and server-side simulation for Crystal Rush."""
+import asyncio
+import copy
 import math
 import random
 import time
@@ -11,6 +13,8 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
 from django.db import transaction
+from django.db.models import F
+from django.templatetags.static import static
 from django.utils import timezone
 
 from .models import (
@@ -21,8 +25,17 @@ from .models import (
 
 sio = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins=[])
 last_actions = {}
+crystal_runtime = {}
+crystal_locks = {}
+crystal_tasks = {}
+pico_runtime = {}
+pico_locks = {}
+pico_last_broadcast = {}
 CRYSTAL_SPAWN_INTERVAL = timedelta(seconds=1)
 MAX_CRYSTALS_ON_MAP = 100
+CRYSTAL_BROADCAST_INTERVAL = 0.1
+LIGHTNING_SPAWN_INTERVAL = timedelta(seconds=15)
+PICO_BROADCAST_INTERVAL = 0.125
 
 
 def _pico_initial_state(phase, player_ids):
@@ -78,6 +91,59 @@ def _pico_initial_state(phase, player_ids):
 
 def _random_crystal():
     return {"id": uuid.uuid4().hex, "x": random.randint(3, 97), "y": random.randint(3, 97)}
+
+
+def initialize_crystal_runtime(game_id, duration, ends_at, winner_points, players):
+    now = timezone.now()
+    crystal_runtime[game_id] = {
+        "status": CrystalGame.Status.PLAYING,
+        "duration": duration,
+        "ends_at": ends_at,
+        "winner_id": None,
+        "winner_points": winner_points,
+        "crystals": [_random_crystal() for _ in range(MAX_CRYSTALS_ON_MAP)],
+        "lightning": {"id": "lightning", "x": random.randint(5, 95), "y": random.randint(5, 95)},
+        "players": {player["student_id"]: {
+            **player,
+            "x": random.uniform(5, 95),
+            "y": random.uniform(5, 95),
+            "score": 0,
+            "speed_boost": False,
+            "speed_boost_until": None,
+        } for player in players},
+        "next_crystal_at": now + CRYSTAL_SPAWN_INTERVAL,
+        "next_lightning_at": now + LIGHTNING_SPAWN_INTERVAL,
+        "result_saved": False,
+    }
+    crystal_locks[game_id] = asyncio.Lock()
+
+
+def _crystal_snapshot(game_id):
+    game = crystal_runtime[game_id]
+    return {
+        "status": game["status"], "duration": game["duration"],
+        "ends_at": game["ends_at"].isoformat() if game["ends_at"] else None,
+        "winner_id": game["winner_id"], "winner_points": game["winner_points"],
+        "crystals": game["crystals"], "lightning": game["lightning"],
+        "players": [
+            {key: value for key, value in player.items() if key != "speed_boost_until"}
+            for player in game["players"].values()
+        ],
+    }
+
+
+def initialize_pico_runtime(game_id, event_points, game_status, lobby_players, groups):
+    group_map = {}
+    for group in groups:
+        group.setdefault("attempts_used", max(0, 5 - group.get("attempts_left", 5)))
+        group_map[group["id"]] = group
+    pico_runtime[game_id] = {
+        "status": game_status,
+        "event_points": event_points,
+        "players": lobby_players,
+        "groups": group_map,
+    }
+    pico_locks[game_id] = asyncio.Lock()
 
 
 def _session_user(cookie_header):
@@ -162,62 +228,40 @@ def _authorize(cookie, game_id, game_type="crystal_rush"):
     }
 
 
-def _finish_game_if_needed(game, now):
-    if game.status != CrystalGame.Status.PLAYING or not game.ends_at or now < game.ends_at:
-        return
-    winner = game.players.select_related("student").order_by("-score", "student__username").first()
-    claimed = CrystalGame.objects.filter(
-        pk=game.pk,
-        status=CrystalGame.Status.PLAYING,
-        ends_at__lte=now,
-    ).update(
-        status=CrystalGame.Status.FINISHED,
-        winner_id=winner.student_id if winner else None,
-    )
-    if claimed:
-        game.status = CrystalGame.Status.FINISHED
-        game.winner_id = winner.student_id if winner else None
-        if winner:
-            profile = winner.student.profile
-            profile.points += game.event.max_points
-            profile.total_points += game.event.max_points
-            profile.save(update_fields=("points", "total_points"))
-    else:
-        game.refresh_from_db(fields=("status", "winner_id", "ends_at"))
-
-
-def _spawn_crystals(game, now):
-    if game.status != CrystalGame.Status.PLAYING or not game.ends_at or not game.started_at:
-        return
-    next_at = game.next_crystal_at or game.started_at + CRYSTAL_SPAWN_INTERVAL
-    cutoff = min(now, game.ends_at)
-    changed = False
-    while next_at <= cutoff and len(game.crystals) < MAX_CRYSTALS_ON_MAP:
-        game.crystals.append(_random_crystal())
-        next_at += CRYSTAL_SPAWN_INTERVAL
-        changed = True
-    if changed or game.next_crystal_at is None:
-        game.next_crystal_at = next_at
-        game.save(update_fields=("crystals", "next_crystal_at"))
-
-
 @sync_to_async
 def _game_state(game_id):
     with transaction.atomic():
         game = CrystalGame.objects.select_for_update().select_related("event").get(pk=game_id)
         now = timezone.now()
-        _spawn_crystals(game, now)
-        _finish_game_if_needed(game, now)
-        player_rows = list(game.players.select_for_update().filter(speed_boost=True))
-        for player in player_rows:
-            if not player.speed_boost_until or player.speed_boost_until <= now:
-                player.speed_boost = False
-                player.speed_boost_until = None
-                player.save(update_fields=("speed_boost", "speed_boost_until"))
-        players = list(game.players.select_related("student").values(
-            "student_id", "student__username", "color", "border_color", "x", "y",
-            "score", "speed_boost",
-        ))
+        if (
+            game.status == CrystalGame.Status.PLAYING
+            and game.lightning is None
+            and game.next_lightning_at
+            and game.next_lightning_at <= now
+        ):
+            game.lightning = {"id": "lightning", "x": random.randint(5, 95), "y": random.randint(5, 95)}
+            game.next_lightning_at = now + LIGHTNING_SPAWN_INTERVAL
+            game.save(update_fields=("lightning", "next_lightning_at"))
+        players = []
+        for player in game.players.select_related("student__profile"):
+            profile = player.student.profile
+            avatar_url = None
+            if player.use_profile_avatar:
+                if profile.avatar == "custom" and profile.custom_avatar:
+                    avatar_url = profile.custom_avatar.url
+                elif profile.avatar != "custom":
+                    avatar_url = static(f"assets/avatars/avatar-{profile.avatar}.png")
+            players.append({
+                "student_id": player.student_id,
+                "student__username": player.student.username,
+                "color": player.color,
+                "border_color": player.border_color,
+                "x": player.x,
+                "y": player.y,
+                "score": player.score,
+                "speed_boost": player.speed_boost,
+                "avatar_url": avatar_url,
+            })
     return {
         "status": game.status,
         "duration": game.duration_minutes,
@@ -230,56 +274,133 @@ def _game_state(game_id):
     }
 
 
+async def _crystal_state(game_id):
+    return _crystal_snapshot(game_id) if game_id in crystal_runtime else await _game_state(game_id)
+
+
 @sync_to_async
-def _move(game_id, user_id, data):
+def _save_crystal_winner(game_id, winner_id, winner_score):
     with transaction.atomic():
         game = CrystalGame.objects.select_for_update().select_related("event").get(pk=game_id)
-        now = timezone.now()
-        if game.status != CrystalGame.Status.PLAYING or not game.ends_at or now >= game.ends_at:
-            return None
+        if game.status != CrystalGame.Status.PLAYING:
+            return
+        game.status = CrystalGame.Status.FINISHED
+        game.winner_id = winner_id
+        game.save(update_fields=("status", "winner_id"))
+        if winner_id is None:
+            return
         player = CrystalGamePlayer.objects.select_for_update().filter(
-            game=game, student_id=user_id, card__is_sold=True
+            game=game, student_id=winner_id
         ).first()
-        if not player:
-            return None
-        try:
-            x, y = float(data.get("x")), float(data.get("y"))
-        except (TypeError, ValueError):
-            return None
-        if not math.isfinite(x) or not math.isfinite(y):
-            return None
-        x, y = max(0.0, min(100.0, x)), max(0.0, min(100.0, y))
-        dx, dy = x - player.x, y - player.y
-        distance = math.hypot(dx, dy)
-        max_step = 8 if player.speed_boost else 4
-        if player.speed_boost and (not player.speed_boost_until or player.speed_boost_until <= now):
-            player.speed_boost = False
-            player.speed_boost_until = None
-            max_step = 4
-        if distance > max_step:
-            x = player.x + dx * max_step / distance
-            y = player.y + dy * max_step / distance
-        player.x, player.y = x, y
+        if player:
+            player.score = winner_score
+            player.save(update_fields=("score",))
+            if game.event.max_points > 0:
+                Profile.objects.filter(user_id=winner_id).update(
+                    points=F("points") + game.event.max_points,
+                    total_points=F("total_points") + game.event.max_points,
+                )
 
+
+async def _advance_crystal_game(game_id):
+    saved_result = None
+    async with crystal_locks[game_id]:
+        game = crystal_runtime[game_id]
+        if game["status"] != CrystalGame.Status.PLAYING:
+            return _crystal_snapshot(game_id), False
+        now = timezone.now()
+        if now >= game["next_crystal_at"] and len(game["crystals"]) < MAX_CRYSTALS_ON_MAP:
+            game["crystals"].append(_random_crystal())
+            game["next_crystal_at"] = now + CRYSTAL_SPAWN_INTERVAL
+        if not game["lightning"] and now >= game["next_lightning_at"]:
+            game["lightning"] = {
+                "id": "lightning",
+                "x": random.randint(5, 95),
+                "y": random.randint(5, 95),
+            }
+            game["next_lightning_at"] = now + LIGHTNING_SPAWN_INTERVAL
+        for player in game["players"].values():
+            if player["speed_boost_until"] and player["speed_boost_until"] <= now:
+                player["speed_boost"] = False
+                player["speed_boost_until"] = None
+        if now >= game["ends_at"]:
+            winner = min(
+                game["players"].values(),
+                key=lambda player: (-player["score"], player["student__username"].casefold()),
+                default=None,
+            )
+            game["status"] = CrystalGame.Status.FINISHED
+            game["winner_id"] = winner["student_id"] if winner else None
+            if not game["result_saved"]:
+                game["result_saved"] = True
+                saved_result = (game["winner_id"], winner["score"] if winner else 0)
+        snapshot = _crystal_snapshot(game_id)
+    if saved_result is not None:
+        await _save_crystal_winner(game_id, *saved_result)
+    return snapshot, snapshot["status"] == CrystalGame.Status.PLAYING
+
+
+async def _crystal_broadcast_loop(game_id):
+    room = f"crystal_rush-{game_id}"
+    try:
+        while game_id in crystal_runtime:
+            await asyncio.sleep(CRYSTAL_BROADCAST_INTERVAL)
+            snapshot, keep_running = await _advance_crystal_game(game_id)
+            await sio.emit("state", snapshot, room=room)
+            if not keep_running:
+                return
+    finally:
+        crystal_tasks.pop(game_id, None)
+
+
+def _ensure_crystal_broadcast(game_id):
+    if game_id not in crystal_runtime or crystal_runtime[game_id]["status"] != CrystalGame.Status.PLAYING:
+        return
+    task = crystal_tasks.get(game_id)
+    if not task or task.done():
+        crystal_tasks[game_id] = asyncio.create_task(_crystal_broadcast_loop(game_id))
+
+
+async def _move(game_id, user_id, data):
+    if game_id not in crystal_runtime:
+        return False
+    try:
+        x, y = float(data.get("x")), float(data.get("y"))
+    except (TypeError, ValueError):
+        return False
+    if not math.isfinite(x) or not math.isfinite(y):
+        return False
+    async with crystal_locks[game_id]:
+        game = crystal_runtime[game_id]
+        now = timezone.now()
+        player = game["players"].get(user_id)
+        if game["status"] != CrystalGame.Status.PLAYING or now >= game["ends_at"] or not player:
+            return False
+        x, y = max(0.0, min(100.0, x)), max(0.0, min(100.0, y))
+        dx, dy = x - player["x"], y - player["y"]
+        distance = math.hypot(dx, dy)
+        if player["speed_boost_until"] and player["speed_boost_until"] <= now:
+            player["speed_boost"] = False
+            player["speed_boost_until"] = None
+        max_step = 8 if player["speed_boost"] else 4
+        if distance > max_step:
+            x = player["x"] + dx * max_step / distance
+            y = player["y"] + dy * max_step / distance
+        player["x"], player["y"] = x, y
         remaining_crystals = []
-        for crystal in game.crystals:
+        for crystal in game["crystals"]:
             if math.hypot(crystal["x"] - x, crystal["y"] - y) <= 3.5:
-                player.score += 1
+                player["score"] += 1
                 remaining_crystals.append(_random_crystal())
             else:
                 remaining_crystals.append(crystal)
-        game.crystals = remaining_crystals
-        lightning_collected = bool(
-            game.lightning
-            and math.hypot(game.lightning["x"] - x, game.lightning["y"] - y) <= 3.5
-        )
-        if lightning_collected:
-            player.speed_boost = True
-            player.speed_boost_until = now + timedelta(seconds=30)
-            game.lightning = None
-        player.save(update_fields=("x", "y", "score", "speed_boost", "speed_boost_until"))
-        game.save(update_fields=("crystals", "lightning"))
-    return True
+        game["crystals"] = remaining_crystals
+        if game["lightning"] and math.hypot(game["lightning"]["x"] - x, game["lightning"]["y"] - y) <= 3.5:
+            player["speed_boost"] = True
+            player["speed_boost_until"] = now + timedelta(seconds=30)
+            game["lightning"] = None
+            game["next_lightning_at"] = now + LIGHTNING_SPAWN_INTERVAL
+        return True
 
 
 @sio.event
@@ -396,7 +517,7 @@ def _kahoot_state(game_id):
 
 
 @sync_to_async
-def _pico_state(game_id):
+def _pico_state_db(game_id):
     game = PicoParkGame.objects.select_related("event").get(pk=game_id)
     lobby_players = list(game.players.select_related("student").values(
         "student_id", "student__username", "color", "border_color"
@@ -421,6 +542,60 @@ def _pico_state(game_id):
         })
     return {"game_type": "pico_park", "status": game.status, "groups": groups, "players": lobby_players,
             "event_title": game.event.title, "event_points": game.event.max_points}
+
+
+def _pico_snapshot(game_id):
+    game = pico_runtime[game_id]
+    return {
+        "game_type": "pico_park",
+        "status": game["status"],
+        "groups": sorted(game["groups"].values(), key=lambda group: group["number"]),
+        "players": game["players"],
+        "event_title": game["event_title"],
+        "event_points": game["event_points"],
+    }
+
+
+async def _pico_state(game_id):
+    if game_id in pico_runtime:
+        return _pico_snapshot(game_id)
+    snapshot = await _pico_state_db(game_id)
+    if snapshot["status"] == PicoParkGame.Status.PLAYING:
+        pico_runtime[game_id] = {
+            "status": snapshot["status"],
+            "event_title": snapshot["event_title"],
+            "event_points": snapshot["event_points"],
+            "players": snapshot["players"],
+            "groups": {
+                group["id"]: {
+                    **group,
+                    "attempts_used": max(0, 5 - group.get("attempts_left", 5)),
+                }
+                for group in snapshot["groups"]
+            },
+        }
+        pico_locks[game_id] = asyncio.Lock()
+    return snapshot
+
+
+@sync_to_async
+def _persist_pico_checkpoint(game_id, group_id, phase, attempts_used, status, state, game_status, event_points):
+    with transaction.atomic():
+        group = PicoParkGroup.objects.select_for_update().get(pk=group_id, game_id=game_id)
+        newly_won = status == PicoParkGroup.Status.WON and group.status != PicoParkGroup.Status.WON
+        group.phase = phase
+        group.attempts_used = attempts_used
+        group.status = status
+        group.state = state
+        group.save(update_fields=("phase", "attempts_used", "status", "state"))
+        if game_status == PicoParkGame.Status.FINISHED:
+            PicoParkGame.objects.filter(pk=game_id).update(status=PicoParkGame.Status.FINISHED)
+        if newly_won and event_points > 0:
+            student_ids = group.players.values_list("student_id", flat=True)
+            Profile.objects.filter(user_id__in=student_ids, role=Profile.Role.STUDENT).update(
+                points=F("points") + event_points,
+                total_points=F("total_points") + event_points,
+            )
 
 
 async def _state_for(identity):
@@ -541,57 +716,56 @@ def _pico_overlap(x, y, width, height, rect):
     return x < rect["x"] + rect["w"] and x + width > rect["x"] and y < rect["y"] + rect["h"] and y + height > rect["y"]
 
 
-@sync_to_async
-def _pico_move(game_id, user_id, data):
-    player_width, player_height = 30, 30
-    with transaction.atomic():
-        game = PicoParkGame.objects.select_for_update().get(pk=game_id)
-        if game.status != PicoParkGame.Status.PLAYING:
+async def _pico_move(game_id, user_id, data):
+    if game_id not in pico_runtime or game_id not in pico_locks:
+        return False
+    raw_keys = data.get("keys", {}) if isinstance(data, dict) else {}
+    if not isinstance(raw_keys, dict):
+        raw_keys = {}
+    keys = {key: bool(raw_keys.get(key)) for key in ("left", "right", "jump")}
+    checkpoint = None
+    async with pico_locks[game_id]:
+        game = pico_runtime[game_id]
+        if game["status"] != PicoParkGame.Status.PLAYING:
             return False
-        member = PicoParkPlayer.objects.select_for_update().filter(
-            game=game, student_id=user_id, card__is_sold=True, group__status=PicoParkGroup.Status.PLAYING
-        ).select_related("group").first()
-        if not member:
+        group = next((g for g in game["groups"].values()
+                      if g["status"] == PicoParkGroup.Status.PLAYING
+                      and any(p["student_id"] == user_id for p in g["players"])), None)
+        if not group:
             return False
-        group = PicoParkGroup.objects.select_for_update().get(pk=member.group_id)
-        state = group.state
+        player_width, player_height = 30, 30
+        state = group["state"]
         player_states = state.get("players", {})
         point = player_states.get(str(user_id))
         if not point:
             return False
-        raw_keys = data.get("keys", {}) if isinstance(data, dict) else {}
-        if not isinstance(raw_keys, dict):
-            raw_keys = {}
         old_input = point.get("input", {})
-        keys = {key: bool(raw_keys.get(key)) for key in ("left", "right", "jump")}
         point["input"] = keys
         previous_x, previous_y = point["x"], point["y"]
-
         box = state.get("box")
-        group_members = list(group.players.values_list("student_id", flat=True))
+        group_members = [p["student_id"] for p in group["players"]]
         pushed_box = False
         if box:
             states = [player_states.get(str(uid), {}) for uid in group_members]
-            def at_box_side(p, side):
-                horizontal_gap = abs((p.get("x", 0) + player_width) - box["x"]) if side == "left" else abs(p.get("x", 0) - (box["x"] + box["w"]))
-                return horizontal_gap <= 9 and p.get("y", 0) + player_height > box["y"] and p.get("y", 0) < box["y"] + box["h"]
+
+            def at_box_side(player_state, side):
+                horizontal_gap = abs((player_state.get("x", 0) + player_width) - box["x"]) if side == "left" else abs(player_state.get("x", 0) - (box["x"] + box["w"]))
+                return horizontal_gap <= 9 and player_state.get("y", 0) + player_height > box["y"] and player_state.get("y", 0) < box["y"] + box["h"]
+
             left_count = sum(p.get("input", {}).get("right") and at_box_side(p, "left") for p in states)
             right_count = sum(p.get("input", {}).get("left") and at_box_side(p, "right") for p in states)
             state["box_push_count"] = max(left_count, right_count)
             state["box_push_required"] = len(states)
-            touching_left = left_count == len(states) and bool(states)
-            touching_right = right_count == len(states) and bool(states)
-            if touching_left:
+            if left_count == len(states) and states:
                 box["x"] = min(state["width"] - box["w"], box["x"] + 1.5)
                 for p in states:
                     p["x"] = min(state["width"] - player_width, p.get("x", 0) + 1.5)
                 pushed_box = True
-            elif touching_right:
+            elif right_count == len(states) and states:
                 box["x"] = max(180, box["x"] - 1.5)
                 for p in states:
                     p["x"] = max(0, p.get("x", 0) - 1.5)
                 pushed_box = True
-
         if pushed_box:
             previous_x = point["x"]
         direction = 0 if pushed_box else int(keys["right"]) - int(keys["left"])
@@ -604,7 +778,6 @@ def _pico_move(game_id, user_id, data):
             vy = min(14, vy + 0.8)
         next_y = previous_y + vy
         grounded = False
-
         platforms = list(state.get("platforms", []))
         pit = state.get("pit")
         if pit and state.get("bridge"):
@@ -612,15 +785,11 @@ def _pico_move(game_id, user_id, data):
         if box:
             platforms.append([box["x"], box["y"], box["w"], box["h"]])
         for other_id, other in player_states.items():
-            if other_id == str(user_id):
-                continue
-            if previous_y + player_height <= other.get("y", 0) + 5 and next_y + player_height >= other.get("y", 0) and next_x < other.get("x", 0) + player_width and next_x + player_width > other.get("x", 0):
+            if other_id != str(user_id) and previous_y + player_height <= other.get("y", 0) + 5 and next_y + player_height >= other.get("y", 0) and next_x < other.get("x", 0) + player_width and next_x + player_width > other.get("x", 0):
                 platforms.append([other["x"], other["y"], player_width, player_height])
         for px, py, pw, ph in platforms:
             if next_x < px + pw and next_x + player_width > px and previous_y + player_height <= py + 5 and next_y + player_height >= py:
-                next_y = py - player_height
-                vy = 0
-                grounded = True
+                next_y, vy, grounded = py - player_height, 0, True
         point.update({"x": next_x, "y": next_y, "vy": vy, "grounded": grounded, "input": keys})
 
         failed = next_y > state["height"]
@@ -634,8 +803,8 @@ def _pico_move(game_id, user_id, data):
         ))
         key = state.get("key")
         if key:
-            for holder_id, p in player_states.items():
-                if _pico_overlap(p["x"], p["y"], player_width, player_height, key):
+            for holder_id, player_state in player_states.items():
+                if _pico_overlap(player_state["x"], player_state["y"], player_width, player_height, key):
                     state["key_holder_id"] = int(holder_id)
                     state["has_key"] = True
                     state["key"] = None
@@ -644,40 +813,37 @@ def _pico_move(game_id, user_id, data):
         key_holder = player_states.get(str(state.get("key_holder_id")))
         if key_holder and door and _pico_overlap(key_holder["x"], key_holder["y"], player_width, player_height, door):
             state["door_open"] = True
-        all_entered_door = bool(
-            state.get("door_open") and door and group_members
-            and all(_pico_overlap(player_states[str(uid)]["x"], player_states[str(uid)]["y"], player_width, player_height, door) for uid in group_members)
-        )
+        all_entered_door = bool(state.get("door_open") and door and group_members and all(
+            _pico_overlap(player_states[str(uid)]["x"], player_states[str(uid)]["y"], player_width, player_height, door)
+            for uid in group_members
+        ))
+
         if all_entered_door and not failed:
-            if group.phase >= 5:
-                group.status = PicoParkGroup.Status.WON
-                group.state = state
-                group.save(update_fields=("status", "state"))
-                for winner in group.players.select_related("student__profile"):
-                    profile = winner.student.profile
-                    profile.points += game.event.max_points
-                    profile.total_points += game.event.max_points
-                    profile.save(update_fields=("points", "total_points"))
+            if group["phase"] >= 5:
+                group["status"] = PicoParkGroup.Status.WON
+                group["attempts_left"] = max(0, 5 - group["attempts_used"])
             else:
-                group.phase += 1
-                group.attempts_used = 0
-                group.state = _pico_initial_state(group.phase, group_members)
-                group.save(update_fields=("phase", "attempts_used", "state"))
+                group["phase"] += 1
+                group["attempts_used"] = 0
+                group["attempts_left"] = 5
+                group["state"] = _pico_initial_state(group["phase"], group_members)
+            checkpoint = (group["id"], group["phase"], group["attempts_used"], group["status"], copy.deepcopy(group["state"]))
         elif failed:
-            group.attempts_used += 1
-            if group.attempts_used >= 5:
-                group.status = PicoParkGroup.Status.LOST
-                group.save(update_fields=("status", "attempts_used"))
+            group["attempts_used"] += 1
+            group["attempts_left"] = max(0, 5 - group["attempts_used"])
+            if group["attempts_used"] >= 5:
+                group["status"] = PicoParkGroup.Status.LOST
             else:
-                group.state = _pico_initial_state(group.phase, group_members)
-                group.save(update_fields=("attempts_used", "state"))
-        else:
-            group.state = state
-            group.save(update_fields=("state",))
-        if not game.groups.filter(status=PicoParkGroup.Status.PLAYING).exists():
-            game.status = PicoParkGame.Status.FINISHED
-            game.save(update_fields=("status",))
-        return True
+                group["state"] = _pico_initial_state(group["phase"], group_members)
+            checkpoint = (group["id"], group["phase"], group["attempts_used"], group["status"], copy.deepcopy(group["state"]))
+
+        if all(g["status"] != PicoParkGroup.Status.PLAYING for g in game["groups"].values()):
+            game["status"] = PicoParkGame.Status.FINISHED
+        game_status = game["status"]
+        event_points = game["event_points"]
+    if checkpoint:
+        await _persist_pico_checkpoint(game_id, *checkpoint, game_status, event_points)
+    return True
 
 
 @sio.event
