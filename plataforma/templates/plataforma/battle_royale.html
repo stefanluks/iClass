@@ -1,41 +1,136 @@
 {% extends "plataforma/base.html" %}
+{% load static %}
 {% block title %}Battle Royale{% endblock %}
 {% block content %}
+{% include "plataforma/partials/minigame_card_styles.html" %}
 <section class="panel">
   <h1>Battle Royale</h1>
   {% if not export_ready %}
     <p>O cliente web está indisponível.</p>
   {% elif player %}
-    <p>Carta apostada: <strong>{{ player.card_name }}</strong></p>
-    {% if player.match.status == "lobby" %}
-      <form action="{% url 'battle_royale_leave' player.match_id %}" method="post">
-        {% csrf_token %}
-        <button type="submit">Sair do lobby e liberar carta</button>
-      </form>
-    {% endif %}
+    <p>Carta apostada <strong>{{ player.card_name }}</strong></p>
     <div id="battle-royale-config" hidden data-ticket="{% url 'battle_royale_ticket' player.match_id %}">
       {% csrf_token %}
     </div>
-    <iframe src="{% url 'battle_royale_export' 'index.html' %}" title="Arena Battle Royale"
-            allow="fullscreen" style="width:100%; height: min(68vh, 720px); min-height: 360px; border: 0"></iframe>
+    <div class="battle-royale-arena" data-state="{{ player.match.status }}">
+      <iframe src="{% url 'battle_royale_export' 'index.html' %}" title="Arena Battle Royale"
+              allow="fullscreen"></iframe>
+      {% if player.match.status == "lobby" %}
+        <form class="battle-royale-exit" action="{% url 'battle_royale_leave' player.match_id %}" method="post">
+          {% csrf_token %}
+          <button type="submit" aria-label="Sair do lobby e liberar carta" title="Sair do lobby e liberar carta">
+            <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M10 17H5v-10h5M9 12h11m-4-4 4 4-4 4"/>
+            </svg>
+          </button>
+        </form>
+      {% endif %}
+    </div>
     <p><a href="{% url 'battle_royale' %}?novo=1">Voltar ao lobby</a></p>
+    <script>
+      (() => {
+        const arena = document.querySelector(".battle-royale-arena");
+        const frame = arena.querySelector("iframe");
+        const setState = (state) => {
+          arena.dataset.state = state;
+          document.body.classList.toggle("battle-royale-playing", state === "playing");
+          if (state !== "playing" && document.fullscreenElement === arena) {
+            document.exitFullscreen().catch(() => {});
+          }
+        };
+        document.addEventListener("battle-royale-state", (event) => setState(event.detail));
+        setState(arena.dataset.state);
+
+        const enterFullscreen = () => {
+          if (arena.dataset.state === "playing" && document.fullscreenEnabled && !document.fullscreenElement) {
+            arena.requestFullscreen().catch(() => {});
+          }
+        };
+        frame.addEventListener("load", () => {
+          frame.contentDocument?.addEventListener("pointerdown", enterFullscreen, {capture: true});
+        });
+      })();
+    </script>
   {% else %}
-    <p>A partida começa com pelo menos {{ minimum }} alunos conectados. O último sobrevivente recebe todas as cartas apostadas.</p>
-    {% if cards %}
-      <form action="{% url 'battle_royale_join' %}" method="post">
-        {% csrf_token %}
-        <label for="battle-royale-card">Carta para apostar</label>
-        <select id="battle-royale-card" name="card" required>
-          <option value="">Selecione uma carta</option>
-          {% for card in cards %}
-            <option value="{{ card.pk }}">{{ card.definition.name }} [{{ card.definition.rarity }}] · #{{ card.pk }}</option>
-          {% endfor %}
-        </select>
-        <button type="submit">Apostar e entrar no lobby</button>
-      </form>
-    {% else %}
-      <p>Você ainda não tem cartas disponíveis para apostar.</p>
-    {% endif %}
+    <section class="crystal-entry-step">
+      <h2>Escolha uma carta para apostar</h2>
+      <p>A partida começa com pelo menos {{ minimum }} alunos conectados. O último sobrevivente recebe todas as cartas apostadas.</p>
+      <div class="crystal-card-grid">
+        {% for card in cards %}
+          <form class="crystal-card-form" method="post" action="{% url 'battle_royale_join' %}">
+            {% csrf_token %}
+            <input type="hidden" name="card" value="{{ card.pk }}">
+            <button class="crystal-card-choice" type="submit"
+                    aria-label="Apostar {{ card.definition.name }}, raridade {{ card.definition.rarity }}">
+              <span class="crystal-card-art">
+                {% if card.definition.uploaded_image %}
+                  <img src="{{ card.definition.uploaded_image.url }}" alt="">
+                {% elif card.definition.image %}
+                  <img src="{% static card.definition.image %}" alt="">
+                {% else %}
+                  <span class="stake-fallback">{{ card.definition.name }}</span>
+                {% endif %}
+              </span>
+              <strong>{{ card.definition.name }}</strong>
+              <span class="crystal-rarity">RARIDADE {{ card.definition.rarity }}</span>
+            </button>
+          </form>
+        {% empty %}
+          <p>Você ainda não tem cartas disponíveis para apostar.</p>
+        {% endfor %}
+      </div>
+    </section>
   {% endif %}
 </section>
+<style>
+  .battle-royale-arena {
+    position: relative;
+    height: min(68vh, 720px);
+    min-height: 360px;
+    background: #101927;
+  }
+
+  .battle-royale-arena iframe {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+
+  .battle-royale-playing { overflow: hidden; }
+
+  .battle-royale-arena[data-state="playing"] {
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .battle-royale-exit {
+    position: absolute;
+    top: 12px;
+    right: 12px;
+    margin: 0;
+  }
+
+  .battle-royale-arena:not([data-state="lobby"]) .battle-royale-exit { display: none; }
+
+  .battle-royale-exit button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid #64748b;
+    border-radius: 10px;
+    background: #101927;
+    color: #fff;
+    cursor: pointer;
+  }
+
+  .battle-royale-exit button:hover { background: #334155; }
+  .battle-royale-exit button:focus-visible { outline: 3px solid #f6bf55; }
+</style>
 {% endblock %}
