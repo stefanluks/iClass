@@ -14,12 +14,16 @@
           <h2><a href="{% url 'special_event_detail' event.pk %}">{{ event.title }}</a></h2>
           <p class="preserve-lines">{{ event.description }}</p>
         </div>
-        <form action="{% url 'toggle_special_event' event.pk %}" method="post">
-          {% csrf_token %}
-          <button class="button {% if event.is_active %}button-quiet{% else %}button-gold{% endif %}" type="submit">
-            {% if event.is_active %}Desativar evento{% else %}Ativar evento{% endif %}
-          </button>
-        </form>
+        <div class="actions special-event-management-actions">
+          <a class="button button-small button-quiet" href="{% url 'edit_special_event' event.pk %}">Editar</a>
+          <form action="{% url 'toggle_special_event' event.pk %}" method="post">
+            {% csrf_token %}
+            <button class="button button-small {% if event.is_active %}button-quiet{% else %}button-gold{% endif %}" type="submit">
+              {% if event.is_active %}Desativar evento{% else %}Ativar evento{% endif %}
+            </button>
+          </form>
+          <a class="button button-small button-quiet" href="{% url 'delete_special_event' event.pk %}">Excluir</a>
+        </div>
       </article>
     {% empty %}
       <div class="panel empty-state">

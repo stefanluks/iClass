@@ -1,0 +1,21 @@
+{% extends "plataforma/base.html" %}
+{% block title %}Meus itens{% endblock %}
+{% block content %}
+  <a class="back-link" href="{% url 'shop' %}">← Voltar à loja</a>
+  <div class="section-heading">
+    <div>
+      <div class="eyebrow">SEUS PEDIDOS</div>
+      <h1>Meus itens</h1>
+    </div>
+  </div>
+  <ul class="shop-purchase-list">
+    {% for purchase in purchases %}
+      <li>
+        <strong>{{ purchase.item.name }}</strong>
+        <span>{{ purchase.coins_spent }} moedas · {{ purchase.created_at|date:"d/m/Y H:i" }}</span>
+      </li>
+    {% empty %}
+      <li>Você ainda não comprou nenhum item.</li>
+    {% endfor %}
+  </ul>
+{% endblock %}

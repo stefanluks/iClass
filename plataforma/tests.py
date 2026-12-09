@@ -270,6 +270,87 @@ class PlatformSecurityTests(TestCase):
         self.assertEqual(event.max_points, 25)
         self.assertContains(self.client.get(reverse("home")), "Mostra de projetos")
 
+    def test_teacher_can_edit_a_special_event(self):
+        event = SpecialEvent.objects.create(
+            teacher=self.teacher,
+            title="Evento original",
+            description="Descrição original.",
+        )
+        self.client.force_login(self.teacher)
+
+        manage_response = self.client.get(reverse("manage_special_events"))
+        self.assertContains(
+            manage_response, reverse("edit_special_event", args=(event.pk,))
+        )
+        self.assertContains(
+            manage_response, reverse("delete_special_event", args=(event.pk,))
+        )
+        response = self.client.post(
+            reverse("edit_special_event", args=(event.pk,)),
+            {
+                "title": "Evento atualizado",
+                "description": "Descrição atualizada.",
+                "max_points": 30,
+                "game_type": "",
+                "entry_card_rarity": "",
+            },
+        )
+
+        self.assertRedirects(response, reverse("manage_special_events"))
+        event.refresh_from_db()
+        self.assertEqual(event.title, "Evento atualizado")
+        self.assertEqual(event.description, "Descrição atualizada.")
+        self.assertEqual(event.max_points, 30)
+
+    def test_teacher_can_delete_a_special_event_and_its_submissions(self):
+        event = SpecialEvent.objects.create(
+            teacher=self.teacher,
+            title="Evento a excluir",
+            description="Entrega em grupo.",
+        )
+        submission = SpecialEventSubmission.objects.create(
+            event=event,
+            submitted_by=self.student,
+        )
+        self.client.force_login(self.teacher)
+
+        confirm_response = self.client.get(
+            reverse("delete_special_event", args=(event.pk,))
+        )
+        self.assertContains(confirm_response, "As entregas")
+        response = self.client.post(
+            reverse("delete_special_event", args=(event.pk,))
+        )
+
+        self.assertRedirects(response, reverse("manage_special_events"))
+        self.assertFalse(SpecialEvent.objects.filter(pk=event.pk).exists())
+        self.assertFalse(
+            SpecialEventSubmission.objects.filter(pk=submission.pk).exists()
+        )
+
+    def test_teacher_cannot_edit_or_delete_another_teachers_event(self):
+        event = SpecialEvent.objects.create(
+            teacher=self.teacher,
+            title="Evento privado",
+            description="Somente o dono pode gerenciá-lo.",
+        )
+        other_teacher = self.make_user("eventoutsider")
+        other_teacher.profile.role = Profile.Role.TEACHER
+        other_teacher.profile.save(update_fields=("role",))
+        self.client.force_login(other_teacher)
+
+        edit_response = self.client.post(
+            reverse("edit_special_event", args=(event.pk,)),
+            {"title": "Alteração não autorizada"},
+        )
+        delete_response = self.client.post(
+            reverse("delete_special_event", args=(event.pk,))
+        )
+
+        self.assertEqual(edit_response.status_code, 404)
+        self.assertEqual(delete_response.status_code, 404)
+        self.assertTrue(SpecialEvent.objects.filter(pk=event.pk).exists())
+
     def test_special_event_is_visible_to_class_students_and_accepts_cross_class_groups_once(self):
         event = SpecialEvent.objects.create(
             teacher=self.teacher,
@@ -867,7 +948,7 @@ class PlatformSecurityTests(TestCase):
             rarity=CardDefinition.Rarity.C,
         )
         self.client.force_login(self.student)
-        for pack_size, price in ((1, 1), (5, 3), (10, 8)):
+        for pack_size, price in ((1, 1), (5, 3), (10, 8), (12, 6)):
             with self.subTest(pack_size=pack_size):
                 self.student.profile.points = price
                 self.student.profile.save(update_fields=("points",))
@@ -900,6 +981,46 @@ class PlatformSecurityTests(TestCase):
                     pack_size,
                 )
 
+    def test_rare_pack_costs_ten_points_and_only_draws_eligible_rarities(self):
+        for rarity in (
+            CardDefinition.Rarity.C,
+            CardDefinition.Rarity.B,
+            CardDefinition.Rarity.A,
+            CardDefinition.Rarity.S,
+            CardDefinition.Rarity.S_PLUS,
+        ):
+            CardDefinition.objects.create(
+                created_by=self.teacher,
+                name=f"Carta {rarity}",
+                description="Carta para o pacote raro.",
+                rarity=rarity,
+            )
+        self.student.profile.points = 20
+        self.student.profile.save(update_fields=("points",))
+        self.client.force_login(self.student)
+
+        response = self.client.post(
+            reverse("purchase_pack"),
+            {"pack_size": 5, "pack_type": "rare"},
+        )
+
+        pack = PackPurchase.objects.get(student=self.student, pack_type="rare")
+        rarities = set(
+            Spin.objects.filter(pack_purchase=pack).values_list(
+                "card__definition__rarity", flat=True
+            )
+        )
+        self.assertEqual(pack.pack_size, 5)
+        self.assertEqual(pack.points_spent, 20)
+        self.assertEqual(pack.spins.count(), 5)
+        self.assertLessEqual(rarities, {"A", "S", "S+"})
+        self.student.profile.refresh_from_db()
+        self.assertEqual(self.student.profile.points, 0)
+        self.assertRedirects(
+            response,
+            f"{reverse('collection')}?opened_pack={pack.pk}",
+        )
+
     def test_collection_offers_pack_purchases_and_card_sales(self):
         definition = CardDefinition.objects.create(
             created_by=self.teacher,
@@ -920,9 +1041,13 @@ class PlatformSecurityTests(TestCase):
         self.assertContains(collection_response, "Carta do aluno")
         self.assertContains(collection_response, ">10</strong> moedas")
         self.assertContains(collection_response, ">Vender</button>")
-        self.assertContains(collection_response, ">Dar carta</button>")
+        self.assertContains(collection_response, ">Dar carta de presente</button>")
         self.assertContains(collection_response, "sell-card-modal")
-        self.assertContains(collection_response, "1 carta")
+        self.assertContains(collection_response, "Pacote de 1 carta")
+        self.assertContains(collection_response, "Pacote com 5 cartas")
+        self.assertContains(collection_response, "Pacote com 12 cartas")
+        self.assertContains(collection_response, "Pacote Raro")
+        self.assertContains(collection_response, "5 cartas · 20 pontos")
         self.assertNotContains(collection_response, "Vender cartas")
         self.assertNotContains(shop_response, "Vender por")
         self.assertNotContains(shop_response, "1 carta")
@@ -1137,7 +1262,7 @@ class PlatformSecurityTests(TestCase):
         self.student.profile.refresh_from_db()
         self.assertEqual(self.student.profile.coins, 0)
 
-    def test_shop_item_purchase_is_disabled_until_end_of_semester(self):
+    def test_teacher_can_toggle_shop_item_purchases(self):
         item = ShopItem.objects.create(
             name="Bombom de teste",
             description="Um brinde.",
@@ -1153,11 +1278,36 @@ class PlatformSecurityTests(TestCase):
 
         self.assertRedirects(response, reverse("shop"))
         self.assertFalse(ShopItemPurchase.objects.filter(student=self.student, item=item).exists())
-        self.assertContains(self.client.get(reverse("shop")), "3 unidades restantes")
+        self.assertContains(self.client.get(reverse("shop")), "Compras desativadas")
         item.refresh_from_db()
         self.assertEqual(item.stock, 3)
         self.student.profile.refresh_from_db()
         self.assertEqual(self.student.profile.coins, 100)
+
+        self.client.force_login(self.teacher)
+        toggle_response = self.client.post(reverse("toggle_shop_purchases"))
+        self.assertRedirects(toggle_response, reverse("teacher_shop"))
+        self.assertContains(self.client.get(reverse("teacher_shop")), "Desativar compras")
+
+        self.client.force_login(self.student)
+        purchase_response = self.client.post(reverse("buy_shop_item", args=(item.pk,)))
+        self.assertRedirects(purchase_response, reverse("shop"))
+        self.assertTrue(
+            ShopItemPurchase.objects.filter(student=self.student, item=item).exists()
+        )
+        item.refresh_from_db()
+        self.assertEqual(item.stock, 2)
+        self.student.profile.refresh_from_db()
+        self.assertEqual(self.student.profile.coins, 0)
+
+        self.client.force_login(self.teacher)
+        self.client.post(reverse("toggle_shop_purchases"))
+        self.client.force_login(self.student)
+        self.client.post(reverse("buy_shop_item", args=(item.pk,)))
+        self.assertEqual(
+            ShopItemPurchase.objects.filter(student=self.student, item=item).count(),
+            1,
+        )
 
     def test_student_cannot_sell_a_card_reserved_for_a_pending_trade(self):
         classmate = self.make_user("reservedclassmate")

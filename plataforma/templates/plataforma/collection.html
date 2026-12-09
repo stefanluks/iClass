@@ -2,7 +2,7 @@
 {% load static %}
 {% block title %}Coleção{% endblock %}
 {% block content %}
-  <section class="welcome">
+  <section class="welcome collection-welcome">
     <div>
       <div class="eyebrow">SUAS CARTAS</div>
       <h1>Coleção</h1>
@@ -12,41 +12,63 @@
       <div class="stat"><strong>{{ points }}</strong><span>pontos disponíveis</span></div>
       <div class="stat"><strong>{{ user.profile.coins }}</strong><span>moedas</span></div>
     </div>
-    {% if inventory %}
-      <button class="button" type="button" id="open-gift-modal">Dar carta</button>
-    {% endif %}
-    {% if sellable_card_count %}
-      <button
-        class="button"
-        id="sell-selected-button"
-        type="submit"
-        form="sell-selected-form"
-      >Vender selecionadas</button>
-    {% endif %}
-    {% if sellable_card_count %}
-      <button class="button button-gold" type="button" id="open-sell-all-modal">
-        Vender tudo · {{ sellable_card_value }} moedas
-      </button>
-    {% endif %}
   </section>
 
+  {% if inventory or sellable_card_count %}
+    <section class="collection-actions" aria-label="Ações da coleção">
+      {% if inventory %}
+        <button class="button" type="button" id="open-gift-modal">Dar carta de presente</button>
+      {% endif %}
+      {% if sellable_card_count %}
+        <button
+          class="button"
+          id="sell-selected-button"
+          type="submit"
+          form="sell-selected-form"
+        >Vender selecionadas</button>
+      {% endif %}
+      {% if sellable_card_count %}
+        <button class="button button-gold" type="button" id="open-sell-all-modal">
+          Vender tudo · {{ sellable_card_value }} moedas
+        </button>
+      {% endif %}
+    </section>
+  {% endif %}
+
   <section class="pack-panel panel" aria-labelledby="pack-title">
-    <div>
-      <div class="eyebrow">PACOTES</div>
-      <h2 id="pack-title">Descubra novas cartas</h2>
-      <p>Escolha um pacote para revelar as cartas de uma vez.</p>
-    </div>
+    <h2 id="pack-title">Abra Pacotes e descubra novas cartas</h2>
     <div class="pack-shop-options">
       {% for option in pack_options %}
         <form action="{% url 'purchase_pack' %}" method="post">
           {% csrf_token %}
           <input type="hidden" name="pack_size" value="{{ option.size }}">
-          <button class="button button-gold pack-shop-button" type="submit" {% if not option.can_afford %}disabled{% endif %}>
-            <strong>{% if option.size == 1 %}1 carta{% else %}{{ option.size }} cartas{% endif %}</strong>
+          <button
+            class="button pack-shop-button {% if option.size == 1 %}pack-shop-button-violet{% elif option.size == 12 %}pack-shop-button-blue{% else %}button-gold{% endif %}"
+            type="submit"
+            {% if not option.can_afford %}disabled{% endif %}
+          >
+            <strong>
+              {% if option.size == 1 %}Pacote de 1 carta
+              {% elif option.size == 5 %}Pacote com 5 cartas
+              {% else %}Pacote com {{ option.size }} cartas{% endif %}
+            </strong>
             <span>{{ option.price }} {% if option.price == 1 %}ponto{% else %}pontos{% endif %}</span>
           </button>
         </form>
       {% endfor %}
+      <form action="{% url 'purchase_pack' %}" method="post">
+        {% csrf_token %}
+        <input type="hidden" name="pack_size" value="5">
+        <input type="hidden" name="pack_type" value="rare">
+        <button
+          class="button pack-shop-button pack-rare-button"
+          type="submit"
+          {% if points < 20 %}disabled{% endif %}
+        >
+          <strong>Pacote Raro</strong>
+          <span>5 cartas · 20 pontos</span>
+        </button>
+      </form>
     </div>
   </section>
 

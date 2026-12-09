@@ -16,7 +16,7 @@ from django.http import FileResponse, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from .forms import (
     ActivityForm,
@@ -54,6 +54,7 @@ from .models import (
     Classroom,
     Enrollment,
     Profile,
+    ShopConfiguration,
     ShopItem,
     ShopItemPurchase,
     SpecialEvent,
@@ -412,11 +413,45 @@ def create_special_event(request):
 
 
 @teacher_required
+def edit_special_event(request, event_id):
+    event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user)
+    form = SpecialEventForm(request.POST or None, instance=event)
+    if request.method == "POST" and form.is_valid():
+        form.save()
+        messages.success(request, "Evento especial atualizado.")
+        return redirect("manage_special_events")
+    return render(request, "plataforma/form_page.html", {
+        "title": f"Editar evento: {event.title}",
+        "form": form,
+        "submit_label": "Salvar alterações",
+        "help_text": "Atualize os dados deste evento.",
+        "wide_form": True,
+        "back_url": reverse("manage_special_events"),
+    })
+
+
+@teacher_required
 def manage_special_events(request):
     return render(
         request,
         "plataforma/manage_special_events.html",
         {"events": SpecialEvent.objects.filter(teacher=request.user)},
+    )
+
+
+@teacher_required
+@require_http_methods(["GET", "POST"])
+def delete_special_event(request, event_id):
+    event = get_object_or_404(SpecialEvent, pk=event_id, teacher=request.user)
+    if request.method == "POST":
+        title = event.title
+        event.delete()
+        messages.success(request, f'Evento "{title}" e suas entregas foram excluídos.')
+        return redirect("manage_special_events")
+    return render(
+        request,
+        "plataforma/special_event_confirm_delete.html",
+        {"event": event},
     )
 
 
@@ -1410,7 +1445,12 @@ def cancel_submission(request, submission_id):
 def purchase_pack(request):
     try:
         pack_size = int(request.POST.get("pack_size", ""))
-        pack = purchase_pack_service(student=request.user, pack_size=pack_size)
+        pack_type = request.POST.get("pack_type", "normal")
+        pack = purchase_pack_service(
+            student=request.user,
+            pack_size=pack_size,
+            pack_type=pack_type,
+        )
     except WorkflowError as error:
         messages.error(request, str(error))
         return redirect("collection")
@@ -1570,7 +1610,41 @@ def teacher_shop(request):
         items = ShopItem.objects.filter(
             Q(created_by=request.user) | Q(created_by__isnull=True)
         )
-    return render(request, "plataforma/teacher_shop.html", {"items": items})
+    purchases = (
+        ShopItemPurchase.objects.filter(item__in=items)
+        .select_related("item", "student")
+        .order_by("-created_at")
+    )
+    return render(
+        request,
+        "plataforma/teacher_shop.html",
+        {
+            "items": items,
+            "purchases": purchases,
+            "purchases_enabled": ShopConfiguration.get_solo().purchases_enabled,
+        },
+    )
+
+
+@teacher_required
+@require_POST
+def toggle_shop_purchases(request):
+    from .game_socket import broadcast_shop_purchase_status
+
+    with transaction.atomic():
+        configuration, _ = ShopConfiguration.objects.select_for_update().get_or_create(
+            pk=1
+        )
+        configuration.purchases_enabled = not configuration.purchases_enabled
+        configuration.save(update_fields=("purchases_enabled",))
+        transaction.on_commit(
+            lambda: broadcast_shop_purchase_status(configuration.purchases_enabled)
+        )
+    if configuration.purchases_enabled:
+        messages.success(request, "As compras da loja foram liberadas.")
+    else:
+        messages.success(request, "As compras da loja foram desativadas.")
+    return redirect("teacher_shop")
 
 
 @teacher_required
@@ -1701,10 +1775,21 @@ def shop(request):
         {
             "coins": request.user.profile.coins,
             "items": ShopItem.objects.filter(is_active=True),
+            "purchases_enabled": ShopConfiguration.get_solo().purchases_enabled,
             "purchases": ShopItemPurchase.objects.filter(student=request.user)
             .select_related("item"),
         },
     )
+
+
+@student_required
+def my_items(request):
+    purchases = (
+        ShopItemPurchase.objects.filter(student=request.user)
+        .select_related("item")
+        .order_by("-created_at")
+    )
+    return render(request, "plataforma/my_items.html", {"purchases": purchases})
 
 
 @student_required

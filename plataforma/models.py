@@ -185,39 +185,6 @@ class BoardPartyPlayer(models.Model):
         constraints = [models.UniqueConstraint(fields=("game", "student"), name="unique_board_party_player")]
 
 
-class KahootGame(models.Model):
-    class Status(models.TextChoices):
-        LOBBY = "lobby", "Lobby"
-        PLAYING = "playing", "Em andamento"
-        FINISHED = "finished", "Finalizado"
-
-    event = models.OneToOneField(SpecialEvent, on_delete=models.CASCADE, related_name="kahoot_game")
-    status = models.CharField(max_length=10, choices=Status.choices, default=Status.LOBBY)
-    current_question = models.PositiveSmallIntegerField(default=0)
-
-
-class KahootQuestion(models.Model):
-    event = models.ForeignKey(SpecialEvent, on_delete=models.CASCADE, related_name="kahoot_questions")
-    prompt = models.CharField(max_length=500)
-    choices = models.JSONField(default=list)
-    correct_index = models.PositiveSmallIntegerField(default=0)
-    order = models.PositiveSmallIntegerField(default=0)
-
-    class Meta:
-        ordering = ["order", "pk"]
-
-
-class KahootPlayer(models.Model):
-    game = models.ForeignKey(KahootGame, on_delete=models.CASCADE, related_name="players")
-    student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
-    card = models.OneToOneField("CardInstance", on_delete=models.PROTECT, null=True, blank=True)
-    score = models.PositiveIntegerField(default=0)
-    last_answer = models.PositiveSmallIntegerField(null=True, blank=True)
-
-    class Meta:
-        constraints = [models.UniqueConstraint(fields=("game", "student"), name="unique_kahoot_player")]
-
-
 class PicoParkGame(models.Model):
     class Status(models.TextChoices):
         LOBBY = "lobby", "Lobby"
@@ -515,18 +482,32 @@ class CardGift(models.Model):
 
 
 class PackPurchase(models.Model):
+    class Type(models.TextChoices):
+        NORMAL = "normal", "Normal"
+        RARE = "rare", "Raro"
+
     class Status(models.TextChoices):
         PENDING = "pending", "Pendente"
         OPENING = "opening", "Em abertura"
         CLAIMED = "claimed", "Adicionado à coleção"
         FORFEITED = "forfeited", "Perdido"
 
-    PACK_SIZES = ((1, "1 carta"), (5, "5 cartas"), (10, "10 cartas"))
+    PACK_SIZES = (
+        (1, "1 carta"),
+        (5, "5 cartas"),
+        (10, "10 cartas"),
+        (12, "12 cartas"),
+    )
 
     student = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="pack_purchases"
     )
     pack_size = models.PositiveSmallIntegerField(choices=PACK_SIZES)
+    pack_type = models.CharField(
+        max_length=8,
+        choices=Type.choices,
+        default=Type.NORMAL,
+    )
     coins_spent = models.PositiveIntegerField(default=0)
     points_spent = models.PositiveIntegerField(default=0)
     status = models.CharField(
@@ -581,6 +562,15 @@ class ShopItemPurchase(models.Model):
 
     def __str__(self):
         return f"{self.student.username} — {self.item.name}"
+
+
+class ShopConfiguration(models.Model):
+    purchases_enabled = models.BooleanField(default=False)
+
+    @classmethod
+    def get_solo(cls):
+        configuration, _ = cls.objects.get_or_create(pk=1)
+        return configuration
 
 
 class Spin(models.Model):

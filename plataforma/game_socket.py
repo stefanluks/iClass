@@ -8,7 +8,7 @@ import uuid
 from datetime import timedelta
 
 import socketio
-from asgiref.sync import sync_to_async
+from asgiref.sync import async_to_sync, sync_to_async
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
@@ -22,6 +22,7 @@ from .models import (
     CRYSTAL_GAME_TYPES, CRYSTAL_HUNTERS_V2,
     KahootGame, KahootPlayer, KahootQuestion, Profile, SpecialEvent,
     PicoParkGame, PicoParkGroup, PicoParkPlayer,
+    ShopConfiguration, ShopItem,
 )
 
 sio = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins=[])
@@ -297,6 +298,42 @@ def _session_user(cookie_header):
         return user if backend.get_user(user.pk) else None
     except Exception:
         return None
+
+
+@sync_to_async
+def _authorize_shop(cookie):
+    user = _session_user(cookie)
+    if not user or not Profile.objects.filter(
+        user=user, role=Profile.Role.STUDENT
+    ).exists():
+        return None
+    return {"user_id": user.pk, "channel": "shop", "room": "shop:students"}
+
+
+@sync_to_async
+def _shop_snapshot():
+    return {
+        "purchases_enabled": ShopConfiguration.get_solo().purchases_enabled,
+        "items": list(
+            ShopItem.objects.filter(is_active=True).values("id", "stock")
+        ),
+    }
+
+
+def broadcast_shop_stock_update(item_id, stock):
+    async_to_sync(sio.emit)(
+        "shop_stock_updated",
+        {"item_id": item_id, "stock": stock},
+        room="shop:students",
+    )
+
+
+def broadcast_shop_purchase_status(enabled):
+    async_to_sync(sio.emit)(
+        "shop_purchase_status",
+        {"enabled": enabled},
+        room="shop:students",
+    )
 
 
 @sync_to_async
@@ -663,11 +700,21 @@ async def _fire(game_id, user_id, data):
 
 @sio.event
 async def connect(sid, environ, auth):
+    auth = auth if isinstance(auth, dict) else {}
+    if auth.get("channel") == "shop":
+        identity = await _authorize_shop(environ.get("HTTP_COOKIE"))
+        if not identity:
+            return False
+        await sio.save_session(sid, identity)
+        await sio.enter_room(sid, identity["room"])
+        await sio.emit("shop_snapshot", await _shop_snapshot(), to=sid)
+        return
+
     try:
-        game_id = int((auth or {}).get("game_id"))
+        game_id = int(auth.get("game_id"))
     except (TypeError, ValueError):
         return False
-    game_type = (auth or {}).get("game_type", "crystal_rush")
+    game_type = auth.get("game_type", "crystal_rush")
     identity = await _authorize(environ.get("HTTP_COOKIE"), game_id, game_type)
     if not identity:
         return False

@@ -11,6 +11,20 @@
     <a class="button" href="{% url 'create_shop_item' %}">+ Cadastrar item</a>
   </section>
 
+  <section class="shop-purchase-control panel">
+    <div>
+      <div class="eyebrow">COMPRAS DA LOJA</div>
+      <h2>{% if purchases_enabled %}Compras liberadas{% else %}Compras desativadas{% endif %}</h2>
+      <p>{% if purchases_enabled %}Os alunos podem comprar itens disponíveis.{% else %}Os alunos não podem comprar itens enquanto a loja estiver fechada.{% endif %}</p>
+    </div>
+    <form action="{% url 'toggle_shop_purchases' %}" method="post">
+      {% csrf_token %}
+      <button class="button {% if purchases_enabled %}button-quiet{% else %}button-gold{% endif %}" type="submit">
+        {% if purchases_enabled %}Desativar compras{% else %}Liberar compras{% endif %}
+      </button>
+    </form>
+  </section>
+
   <section class="shop-item-grid" aria-label="Itens cadastrados na loja">
     {% for item in items %}
       <article class="shop-item-card panel{% if not item.is_active %} shop-item-inactive{% endif %}">
@@ -50,5 +64,24 @@
         <a class="button" href="{% url 'create_shop_item' %}">Cadastrar primeiro item</a>
       </div>
     {% endfor %}
+  </section>
+
+  <section>
+    <div class="section-heading">
+      <div>
+        <div class="eyebrow">PEDIDOS</div>
+        <h2>Itens comprados</h2>
+      </div>
+    </div>
+    <ul class="shop-purchase-list">
+      {% for purchase in purchases %}
+        <li>
+          <strong>{{ purchase.item.name }}</strong>
+          <span>{{ purchase.student.username }} · {{ purchase.coins_spent }} moedas · {{ purchase.created_at|date:"d/m/Y H:i" }}</span>
+        </li>
+      {% empty %}
+        <li class="shop-purchase-empty">Nenhum item foi comprado ainda.</li>
+      {% endfor %}
+    </ul>
   </section>
 {% endblock %}

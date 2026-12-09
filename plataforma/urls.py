@@ -26,7 +26,13 @@ urlpatterns = [
     path("cartas-disponiveis/", views.available_cards, name="available_cards"),
     path("loja/", views.shop, name="shop"),
     path("loja/comprar/<int:item_id>/", views.buy_shop_item, name="buy_shop_item"),
+    path("meus-itens/", views.my_items, name="my_items"),
     path("loja/gerenciar/", views.teacher_shop, name="teacher_shop"),
+    path(
+        "loja/gerenciar/compras/alternar/",
+        views.toggle_shop_purchases,
+        name="toggle_shop_purchases",
+    ),
     path("loja/itens/<int:item_id>/editar/", views.edit_shop_item, name="edit_shop_item"),
     path("loja/itens/<int:item_id>/remover/", views.remove_shop_item, name="remove_shop_item"),
     path("conta/cadastrar/", views.signup, name="signup"),
@@ -59,6 +65,16 @@ urlpatterns = [
         "eventos/gerenciar/",
         views.manage_special_events,
         name="manage_special_events",
+    ),
+    path(
+        "eventos/<int:event_id>/editar/",
+        views.edit_special_event,
+        name="edit_special_event",
+    ),
+    path(
+        "eventos/<int:event_id>/excluir/",
+        views.delete_special_event,
+        name="delete_special_event",
     ),
     path(
         "eventos/<int:event_id>/alternar/",

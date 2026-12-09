@@ -14,6 +14,7 @@ from .models import (
     Enrollment,
     PackPurchase,
     Profile,
+    ShopConfiguration,
     ShopItem,
     ShopItemPurchase,
     SpecialEventSubmission,
@@ -24,8 +25,14 @@ from .models import (
 
 RARITY_WEIGHTS = {"C": 60, "B": 25, "A": 12, "S": 2, "S+": 1}
 CARD_COIN_VALUES = {"C": 10, "B": 20, "A": 50, "S": 100, "S+": 500}
-PACK_POINT_PRICES = {1: 1, 5: 3, 10: 8}
-SHOP_PURCHASES_ENABLED = False
+PACK_POINT_PRICES = {1: 1, 5: 3, 10: 8, 12: 6}
+RARE_PACK_POINT_PRICE = 20
+RARE_PACK_SIZE = 5
+RARE_PACK_RARITIES = {
+    CardDefinition.Rarity.A,
+    CardDefinition.Rarity.S,
+    CardDefinition.Rarity.S_PLUS,
+}
 COMMON_COLORS = ("#4f9d69", "#3787c5", "#9b59b6", "#d27a36", "#e05d73")
 User = get_user_model()
 
@@ -150,9 +157,15 @@ def grade_special_event_submission(
         return submission
 
 
-def _draw_definitions():
+def _draw_definitions(*, rarities=None):
     definitions = list(available_card_definitions())
+    if rarities is not None:
+        definitions = [definition for definition in definitions if definition.rarity in rarities]
     if not definitions:
+        if rarities is not None:
+            raise WorkflowError(
+                "Não há cartas de raridade A, S ou S+ disponíveis para o pacote raro."
+            )
         raise WorkflowError("Ainda não há cartas cadastradas para abrir um pacote.")
 
     by_rarity = defaultdict(list)
@@ -191,11 +204,20 @@ def _card_color(rarity):
 
 
 @transaction.atomic
-def purchase_pack(*, student, pack_size):
-    price = PACK_POINT_PRICES.get(pack_size)
-    if price is None:
+def purchase_pack(*, student, pack_size, pack_type=PackPurchase.Type.NORMAL):
+    if pack_type == PackPurchase.Type.RARE:
+        if pack_size != RARE_PACK_SIZE:
+            raise WorkflowError("O pacote raro deve conter exatamente 5 cartas.")
+        price = RARE_PACK_POINT_PRICE
+        draw_data = _draw_definitions(rarities=RARE_PACK_RARITIES)
+    elif pack_type == PackPurchase.Type.NORMAL:
+        price = PACK_POINT_PRICES.get(pack_size)
+        if price is None:
+            raise WorkflowError("Selecione um pacote válido.")
+        draw_data = _draw_definitions()
+    else:
         raise WorkflowError("Selecione um pacote válido.")
-    draw_data = _draw_definitions()
+
     profile = (
         Profile.objects.select_for_update()
         .filter(user=student, role=Profile.Role.STUDENT)
@@ -211,6 +233,7 @@ def purchase_pack(*, student, pack_size):
     pack = PackPurchase.objects.create(
         student=student,
         pack_size=pack_size,
+        pack_type=pack_type,
         points_spent=price,
     )
     for _ in range(pack_size):
@@ -226,10 +249,8 @@ def purchase_pack(*, student, pack_size):
 
 @transaction.atomic
 def purchase_shop_item(*, student, item_id):
-    if not SHOP_PURCHASES_ENABLED:
-        raise WorkflowError(
-            "A compra dos itens só vai ser liberada no final do semestre."
-        )
+    if not ShopConfiguration.get_solo().purchases_enabled:
+        raise WorkflowError("As compras da loja estão desativadas no momento.")
     item = ShopItem.objects.select_for_update().filter(pk=item_id, is_active=True).first()
     if item is None:
         raise WorkflowError("Este item não está disponível na loja.")
@@ -249,11 +270,17 @@ def purchase_shop_item(*, student, item_id):
     profile.save(update_fields=("coins",))
     item.stock -= 1
     item.save(update_fields=("stock",))
-    return ShopItemPurchase.objects.create(
+    purchase = ShopItemPurchase.objects.create(
         item=item,
         student=student,
         coins_spent=item.price,
     )
+    from .game_socket import broadcast_shop_stock_update
+
+    transaction.on_commit(
+        lambda: broadcast_shop_stock_update(item.pk, item.stock)
+    )
+    return purchase
 
 
 def _forfeit_spin(spin):

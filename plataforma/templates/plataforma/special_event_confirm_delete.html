@@ -1,0 +1,15 @@
+{% extends "plataforma/base.html" %}
+{% block title %}Excluir evento{% endblock %}
+{% block content %}
+  <section class="form-panel panel">
+    <a class="back-link" href="{% url 'manage_special_events' %}">← Voltar aos eventos</a>
+    <div class="eyebrow">CONFIRMAÇÃO</div>
+    <h1>Excluir evento</h1>
+    <p>Tem certeza de que deseja excluir <strong>{{ event.title }}</strong>?</p>
+    <p>As entregas e os dados relacionados a este evento também serão excluídos.</p>
+    <form method="post">
+      {% csrf_token %}
+      <button class="button button-wide button-quiet" type="submit">Excluir evento</button>
+    </form>
+  </section>
+{% endblock %}

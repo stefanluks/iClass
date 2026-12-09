@@ -11,9 +11,16 @@
     <div class="stat"><strong>{{ coins }}</strong><span>moedas disponíveis</span></div>
   </section>
 
-  <aside class="shop-purchase-notice" role="status">
-    A compra dos itens só vai ser liberada no final do semestre.
+  <aside class="shop-purchase-notice" id="shop-purchase-notice" role="status">
+    {% if purchases_enabled %}
+      As compras estão liberadas. Use suas moedas para adquirir os itens disponíveis.
+    {% else %}
+      As compras estão desativadas no momento.
+    {% endif %}
   </aside>
+  <p class="shop-live-status" id="shop-live-status" role="status" aria-live="polite">
+    Estoque atualizado ao conectar à loja.
+  </p>
 
   <section>
     <div class="section-heading">
@@ -24,7 +31,7 @@
     </div>
     <div class="shop-item-grid">
       {% for item in items %}
-        <article class="shop-item-card panel">
+        <article class="shop-item-card panel" data-shop-item-id="{{ item.pk }}" data-shop-stock="{{ item.stock }}">
           {% if item.image %}
             <img class="shop-item-image" src="{{ item.image.url }}" alt="{{ item.name }}" loading="lazy">
           {% else %}
@@ -34,13 +41,13 @@
             <h3>{{ item.name }}</h3>
             <p>{{ item.description|default:"Combine a retirada deste item com seu professor." }}</p>
             <strong class="shop-item-price">{{ item.price }} moedas</strong>
-            <span class="shop-item-stock">
+            <span class="shop-item-stock" data-shop-stock-label aria-live="polite">
               {% if item.stock == 1 %}1 unidade restante{% else %}{{ item.stock }} unidades restantes{% endif %}
             </span>
             <form action="{% url 'buy_shop_item' item.pk %}" method="post">
               {% csrf_token %}
-              <button class="button button-gold" type="submit" disabled>
-                Compras em breve
+              <button class="button button-gold" type="submit" data-shop-buy-button {% if not purchases_enabled or not item.stock %}disabled{% endif %}>
+                {% if not purchases_enabled %}Compras desativadas{% elif not item.stock %}Esgotado{% else %}Comprar{% endif %}
               </button>
             </form>
           </div>
@@ -69,4 +76,82 @@
       </ul>
     </section>
   {% endif %}
+  <script src="https://cdn.socket.io/4.8.1/socket.io.min.js" crossorigin="anonymous"></script>
+  <script>
+    (() => {
+      const liveStatus = document.getElementById("shop-live-status");
+      const notice = document.getElementById("shop-purchase-notice");
+      let purchasesEnabled = {{ purchases_enabled|yesno:"true,false" }};
+
+      const setPurchaseAvailability = (enabled) => {
+        purchasesEnabled = enabled;
+        notice.textContent = enabled
+          ? "As compras estão liberadas. Use suas moedas para adquirir os itens disponíveis."
+          : "As compras estão desativadas no momento.";
+        document.querySelectorAll("[data-shop-buy-button]").forEach((button) => {
+          const card = button.closest("[data-shop-item-id]");
+          const stock = Number(card.dataset.shopStock);
+          button.disabled = !enabled || stock <= 0;
+          button.textContent = !enabled
+            ? "Compras desativadas"
+            : stock <= 0 ? "Esgotado" : "Comprar";
+        });
+      };
+
+      const updateStock = (itemId, stock) => {
+        if (!Number.isInteger(stock) || stock < 0) {
+          liveStatus.textContent = "Recebemos uma quantidade de estoque inválida.";
+          return;
+        }
+        const card = [...document.querySelectorAll("[data-shop-item-id]")].find(
+          (element) => element.dataset.shopItemId === String(itemId),
+        );
+        if (!card) return;
+        card.dataset.shopStock = String(stock);
+        const stockLabel = card.querySelector("[data-shop-stock-label]");
+        stockLabel.textContent = stock === 1
+          ? "1 unidade restante"
+          : `${stock} unidades restantes`;
+        const button = card.querySelector("[data-shop-buy-button]");
+        button.disabled = !purchasesEnabled || stock === 0;
+        button.textContent = !purchasesEnabled
+          ? "Compras desativadas"
+          : stock === 0 ? "Esgotado" : "Comprar";
+      };
+
+      if (!window.io) {
+        liveStatus.textContent = "Atualização automática indisponível. Recarregue a página para ver o estoque.";
+        return;
+      }
+
+      const socket = window.io({ auth: { channel: "shop" } });
+      socket.on("shop_snapshot", (snapshot) => {
+        if (!snapshot || !Array.isArray(snapshot.items)) {
+          liveStatus.textContent = "Não foi possível carregar o estoque atualizado.";
+          return;
+        }
+        setPurchaseAvailability(snapshot.purchases_enabled === true);
+        snapshot.items.forEach((item) => updateStock(item.id, item.stock));
+        liveStatus.textContent = "Estoque atualizado em tempo real.";
+      });
+      socket.on("shop_stock_updated", (update) => {
+        if (!update || update.item_id == null) {
+          liveStatus.textContent = "Recebemos uma atualização de estoque inválida.";
+          return;
+        }
+        updateStock(update.item_id, update.stock);
+        liveStatus.textContent = "Estoque atualizado em tempo real.";
+      });
+      socket.on("shop_purchase_status", (status) => {
+        if (!status || typeof status.enabled !== "boolean") {
+          liveStatus.textContent = "Recebemos uma atualização de disponibilidade inválida.";
+          return;
+        }
+        setPurchaseAvailability(status.enabled);
+      });
+      socket.on("connect_error", () => {
+        liveStatus.textContent = "Não foi possível atualizar o estoque em tempo real. Recarregue a página.";
+      });
+    })();
+  </script>
 {% endblock %}

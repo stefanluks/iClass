@@ -7,7 +7,7 @@
   <meta name="color-scheme" content="light">
   <title>{% block title %}iClass{% endblock %} · iClass</title>
   <link rel="icon" type="image/png" href="{% static 'assets/logo.png' %}">
-  <link rel="stylesheet" href="{% static 'plataforma/style.css' %}?v=20261116-3">
+  <link rel="stylesheet" href="{% static 'plataforma/style.css' %}?v=20261209-1">
 </head>
 <body>
   <header class="topbar">
@@ -33,7 +33,9 @@
           {% if user.profile.role == "student" %}
             <a href="{% url 'collection' %}">Coleção</a>
             <a href="{% url 'shop' %}">Loja</a>
-            <a href="{% url 'battle_royale' %}">Battle Royale</a>
+            {% if user.shop_purchases.exists %}
+              <a href="{% url 'my_items' %}">Meus itens</a>
+            {% endif %}
           {% endif %}
         {% endif %}
         <a class="profile-nav-link" href="{% url 'edit_profile' %}">

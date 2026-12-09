@@ -1,5 +1,6 @@
 from django.db import migrations, models
 import django.db.models.deletion
+from plataforma.migration_operations import RenameFieldIfNeeded
 
 
 def restore_crystal_card_requirement(apps, schema_editor):
@@ -16,7 +17,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.RenameField(
+        RenameFieldIfNeeded(
             model_name="specialevent",
             old_name="kahoot_card_rarity",
             new_name="entry_card_rarity",
