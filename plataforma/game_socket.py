@@ -230,48 +230,6 @@ def initialize_pico_runtime(game_id, event_points, game_status, lobby_players, g
     pico_locks[game_id] = asyncio.Lock()
 
 
-def initialize_crystal_runtime(game_id, duration, ends_at, winner_points, players):
-    """Keep fast-changing game state in this ASGI process, not in SQLite."""
-    now = timezone.now()
-    crystal_runtime[game_id] = {
-        "status": CrystalGame.Status.PLAYING,
-        "duration": duration,
-        "ends_at": ends_at,
-        "winner_id": None,
-        "winner_points": winner_points,
-        "crystals": [_random_crystal() for _ in range(MAX_CRYSTALS_ON_MAP)],
-        "lightning": {"id": "lightning", "x": random.randint(5, 95), "y": random.randint(5, 95)},
-        "players": {player["student_id"]: {
-            **player,
-            "x": random.uniform(5, 95),
-            "y": random.uniform(5, 95),
-            "score": 0,
-            "speed_boost": False,
-            "speed_boost_until": None,
-        } for player in players},
-        "next_crystal_at": now + CRYSTAL_SPAWN_INTERVAL,
-        "result_saved": False,
-    }
-    crystal_locks[game_id] = asyncio.Lock()
-
-
-def _crystal_snapshot(game_id):
-    game = crystal_runtime[game_id]
-    return {
-        "status": game["status"],
-        "duration": game["duration"],
-        "ends_at": game["ends_at"].isoformat() if game["ends_at"] else None,
-        "winner_id": game["winner_id"],
-        "winner_points": game["winner_points"],
-        "crystals": game["crystals"],
-        "lightning": game["lightning"],
-        "players": [
-            {key: value for key, value in player.items() if key != "speed_boost_until"}
-            for player in game["players"].values()
-        ],
-    }
-
-
 def _session_user(cookie_header):
     from django.contrib.auth import load_backend
     from django.contrib.sessions.backends.db import SessionStore
