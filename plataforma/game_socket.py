@@ -701,7 +701,7 @@ async def sync(sid):
 @sio.event
 async def move(sid, data):
     identity = await sio.get_session(sid)
-    if identity["game_type"] != "crystal_rush" or identity["teacher"] or not identity["player"] or not isinstance(data, dict):
+    if identity["game_type"] not in CRYSTAL_GAME_TYPES or identity["teacher"] or not identity["player"] or not isinstance(data, dict):
         return
     if identity["game_type"] in CRYSTAL_GAME_TYPES:
         await _ensure_crystal_runtime(identity["game_id"])
