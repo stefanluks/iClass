@@ -702,6 +702,7 @@ def crystal_game_duration(request, event_id):
 @teacher_required
 @require_POST
 def crystal_game_start(request, event_id):
+    import random
     from datetime import timedelta
     from django.utils import timezone
     from .game_socket import _crystal_player_payload
